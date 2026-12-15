@@ -199,10 +199,11 @@ function disableNativeZoom() {
 // Jangan tulis email/password di sini, file ini bisa dibaca publik.
 const AKUN_GAS = [
     { akun: "akun1", url: "https://script.google.com/macros/s/AKfycbz5LG2qUtWPS1Uoa24imsgFvVcVxOu4ZGsjzSdI7622fR6q9l_MNE4mp72HNMNb4q8Cvw/exec" },
-    { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
-    { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
+    { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" },
+    { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec"},
+    
 ];
-const STORE_URL = "https://gwadeving-store.gwendikawaitta.workers.dev/"; // isi URL Worker, contoh https://gwadeving-store.xxx.workers.dev
+const STORE_URL = "https://gwadeving-store.gwendikawaitta.workers.dev" // isi URL Worker, contoh https://gwadeving-store.xxx.workers.dev
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
 const GAS_API_KEY = "GwadevingProduction";
 // PATCH: dulu cuma 1 spreadsheet (SPREADSHEET_ID). Sekarang jadi ARRAY supaya
@@ -558,11 +559,21 @@ function isNetworkishError_(e) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
     return /Koneksi terputus|Failed to fetch|NetworkError|Load failed|network|HTTP (429|5\d\d)/i.test(m);
 }
+// PATCH: deteksi dini STORE_URL kosong/salah supaya tidak muncul 405 atau loop percobaan ulang.
+function storeUrlProblem_() {
+    const u = String(STORE_URL || '').trim();
+    if (!u) return 'STORE_URL di Script.js masih kosong. Isi dengan URL Worker (https://....workers.dev) lalu upload ulang web.';
+    if (!/^https:\/\/[^\/]+\.[^\/]+/i.test(u)) return 'STORE_URL tidak valid (harus diawali https://). Nilai sekarang: ' + u;
+    try { if (new URL(u).origin === location.origin) return 'STORE_URL mengarah ke alamat web ini sendiri, bukan ke Worker Cloudflare.'; } catch (e) {}
+    return '';
+}
 async function probeConnection_() {
     try {
         const ac = new AbortController();
         const t = setTimeout(() => ac.abort(), 5000);
-        await fetch(getRandomWorker() + '/?ping=' + Date.now(), { method: 'GET', mode: 'no-cors', cache: 'no-store', signal: ac.signal });
+        // PATCH: cek ke STORE_URL (Worker yang benar-benar dipakai upload), bukan Worker lama.
+        const target = STORE_URL ? STORE_URL.replace(/\/$/, '') : getRandomWorker();
+        await fetch(target + '/?ping=' + Date.now(), { method: 'GET', mode: 'no-cors', cache: 'no-store', signal: ac.signal });
         clearTimeout(t);
         return true;
     } catch (e) { return false; }
@@ -1020,7 +1031,7 @@ function callGasAPIOnce_(gasUrl, action, payload) {
         const timeoutId = setTimeout(() => {
             if (!isResolved) { isResolved = true; delete window[callbackName]; resolve({ success: false, message: "Koneksi terputus, server sedang sibuk. Coba lagi nanti.", networkError: true }); }
         }, 30000); // antrean di server bisa menahan request sesaat -- beri waktu lebih lega
-        window[callbackName] = function (data) { if (isResolved) return; isResolved = true; clearTimeout(timeoutId); delete window[callbackName]; resolve(data); };
+        window[callbackName] = function (data) { if (isResolved) return; isResolved = true; clearTimeout(timeoutId); delete window[callbackName]; segarkan_(action, data); resolve(data); };
         const script = document.createElement('script');
         script.src = `${gasUrl}?callback=${callbackName}&data=${encodeURIComponent(JSON.stringify(payload))}`;
         script.onerror = () => { if (isResolved) return; isResolved = true; clearTimeout(timeoutId); delete window[callbackName]; resolve({ success: false, message: "Koneksi server gagal. Coba lagi nanti.", networkError: true }); };
@@ -1159,7 +1170,43 @@ function perluSegar_(kunci) {
     sudahSegar_[kunci] = { v: versiLive_, t: Date.now() };
     return true;
 }
-async function callGasAPI(action, payload = {}) {
+// ==========================================
+// PATCH SESI: kalau GAS membalas perluLogin (token hilang/tidak cocok), coba login
+// ulang diam-diam memakai akun tersimpan lalu ulangi request SEKALI. Kalau gagal,
+// token lama dibuang dan pengguna diminta login ulang (upload yang berjalan tidak
+// diputus paksa).
+// ==========================================
+let sesiUlangProses_ = null;
+function sesiUlang_(uid) {
+    if (sesiUlangProses_) return sesiUlangProses_;
+    sesiUlangProses_ = (async () => {
+        try {
+            const acc = (typeof accountsList !== 'undefined' ? accountsList : []).find(a => a.ownerId === uid);
+            if (!acc || !acc.user || !acc.pass) return false;
+            const r = await callGasAPIInner_('login', { username: acc.user, password: acc.pass });
+            return !!(r && r.success && token_[uid]);
+        } catch (e) { return false; }
+        finally { setTimeout(() => { sesiUlangProses_ = null; }, 1500); }
+    })();
+    return sesiUlangProses_;
+}
+async function denganSesi_(fn, action, payload, extra) {
+    let res = await fn(action, payload, extra);
+    if (!res || !res.perluLogin) return res;
+    const uid = (payload && (payload.oldOwnerId || payload.ownerId || payload.uid)) || '';
+    if (uid) { delete token_[uid]; tulis_('gwadeving_token', token_); }
+    if (uid && await sesiUlang_(uid)) return await fn(action, payload, extra);
+    res.message = 'Sesi login berakhir. Silakan login ulang.';
+    showToast(res.message, true);
+    const sibuk = (typeof activeUploadXhrs !== 'undefined' && activeUploadXhrs.size > 0);
+    if (uid && uid === currentOwnerId && !sibuk) setTimeout(() => { if (uid === currentOwnerId) logoutCurrent(); }, 2500);
+    return res;
+}
+async function callGasAPI(action, payload = {}) { return denganSesi_(callGasAPIInner_, action, payload); }
+async function callGasAPIFetch(action, payload = {}) { return denganSesi_(callGasAPIFetchInner_, action, payload); }
+async function saveMetadataViaForm(payload, action = "save_metadata") { return denganSesi_((a, p, x) => saveMetadataViaFormInner_(p, a), action, payload); }
+
+async function callGasAPIInner_(action, payload = {}) {
     const cepat = await bacaWorker_(action, payload);
     if (cepat) return cepat;
     payload = { ...payload, reqId: payload.reqId || newReqId_() }; // sama di semua percobaan ulang
@@ -1184,13 +1231,13 @@ async function callGasAPIFetchOnce_(gasUrl, action, payload) {
     try {
         const res = await fetch(`${gasUrl}?data=${encodeURIComponent(JSON.stringify(payload))}`, { method: 'GET' });
         if (!res.ok) return { success: false, message: 'Gagal terhubung ke server.', networkError: true };
-        return await res.json();
+        const data = await res.json(); segarkan_(action, data); return data;
     } catch (e) {
         return { success: false, message: 'Koneksi terputus, coba lagi nanti.', networkError: true };
     }
 }
 
-async function callGasAPIFetch(action, payload = {}) {
+async function callGasAPIFetchInner_(action, payload = {}) {
     const cepat = await bacaWorker_(action, payload);
     if (cepat) return cepat;
     payload = { ...payload, reqId: payload.reqId || newReqId_() };
@@ -1229,13 +1276,13 @@ async function saveMetadataOnce_(gasUrl, action, payload) {
     try {
         const res = await fetch(gasUrl, { method: 'POST', body: new URLSearchParams({ payload: JSON.stringify(payload) }) });
         if (!res.ok) return { success: false, message: 'Gagal terhubung ke server.', networkError: true };
-        return await res.json();
+        const data = await res.json(); segarkan_(action, data); return data;
     } catch (e) {
         return { success: false, message: 'Koneksi terputus, coba lagi nanti.', networkError: true };
     }
 }
 
-async function saveMetadataViaForm(payload, action = "save_metadata") {
+async function saveMetadataViaFormInner_(payload, action = "save_metadata") {
     payload = { ...payload, reqId: payload.reqId || newReqId_() };
     // FIX #4: retry penuh sampai 3x siklus sebelum dianggap gagal permanen.
     let lastResult = { success: false, message: "Tidak ada endpoint GAS yang terpasang.", networkError: true };
@@ -3746,6 +3793,7 @@ async function cleanupOrphanUpload_(fileId, isShared, shareId, viewerUid, ownerI
 }
 
 async function processQueueItemInner_(item, currentIdx, totalFiles) {
+    { const masalah = storeUrlProblem_(); if (masalah) { item.statusText = masalah; showToast(masalah, true); return false; } }
     const isSharedUp = sharedUploadActive, shareIdUp = sharedUploadShareId, viewerUidUp = sharedUploadViewerUid;
     const fileInput = item.file;
     const customName = item.customName.trim() || fileInput.name.split('.')[0];
@@ -3884,7 +3932,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
 
         let chunkResult = null;
         let chunkErr = null;
-        let pauseRounds = 0;
+        let pauseRounds = 0, fastRounds = 0;
         while (true) {
         chunkResult = null; chunkErr = null;
         for (let attempt = 0; attempt < CHUNK_MAX_ATTEMPTS; attempt++) {
@@ -3934,17 +3982,31 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
 
         if (!chunkErr) break;
         if (isUploadCancelled || itemCancelled || item.cancelRequested) break;
-        if (!isNetworkishError_(chunkErr) || pauseRounds >= 40) break;
+        const errMsg = String((chunkErr && chunkErr.message) || chunkErr || '');
+        const httpLimit = /HTTP (429|5\d\d)/i.test(errMsg);
+        if (!isNetworkishError_(chunkErr) || pauseRounds >= 40 || fastRounds >= 8 || (httpLimit && pauseRounds >= 8)) break;
         // KONEKSI PUTUS/LAG: jangan mengulang dari awal & jangan gagal. Bagian
         // yang sudah terkirim (uploadedChunks) tetap aman di memori; upload
         // JEDA di sini, lalu lanjut dari bagian yang sama begitu tersambung.
         pauseRounds++;
         item.paused = true;
+        // PATCH: tampilkan error ASLI + jeda bertahap untuk 429/5xx (hormati "retry after" Telegram)
+        if (httpLimit) {
+            const ra = errMsg.match(/retry after (\d+)/i);
+            const detik = ra ? Math.min(120, Number(ra[1]) + 1) : Math.min(60, 5 * Math.pow(2, pauseRounds - 1));
+            for (let d = detik; d > 0 && !(isUploadCancelled || itemCancelled || item.cancelRequested); d--) {
+                setStatusText(`${prefix}⏸ Server sibuk (${errMsg.slice(0, 60)}). Coba lagi ${d}s...`);
+                await sleep(1000);
+            }
+        }
         item.loadedBytes = bytesSoFar;
         item.progressPercent = Number(((bytesSoFar / fileInput.size) * 100).toFixed(1));
-        setStatusText(`${prefix}⏸ Terjeda ${item.progressPercent}% — koneksi terputus. Lanjut otomatis saat tersambung...`);
+        setStatusText(`${prefix}⏸ Terjeda ${item.progressPercent}% — ${errMsg.slice(0, 70)}. Lanjut otomatis saat tersambung...`);
         updateAggregateUploadUI();
+        const tWait0 = Date.now();
         const backOnline = await waitForConnection_(() => isUploadCancelled || itemCancelled || item.cancelRequested);
+        // pulih instan tapi upload tetap gagal terus = masalahnya bukan koneksi (URL/Worker), jangan loop selamanya
+        if (Date.now() - tWait0 < 4000 && !httpLimit) fastRounds++; else fastRounds = 0;
         item.paused = false;
         if (!backOnline) break;
         setStatusText(`${prefix}Tersambung lagi, melanjutkan bagian ${i + 1}/${totalChunks}...`);
@@ -3955,7 +4017,11 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
             // & pesannya sudah diset duluan oleh cancelQueueItem() ("Dibatalkan")
             // -- jangan ditimpa jadi pesan error teknis + jangan munculkan toast.
             if (!item.cancelRequested) {
-                item.statusText = `Gagal (chunk ${i + 1}/${totalChunks}, sudah dicoba semua server): ${chunkErr.message}`;
+                let petunjuk = '';
+                if (/HTTP 405|HTTP 404/i.test(chunkErr.message)) petunjuk = ' — request nyasar ke hosting web: cek STORE_URL (harus URL Worker).';
+                else if (/Koneksi terputus|Failed to fetch|Load failed|NetworkError/i.test(chunkErr.message)) petunjuk = ' — Worker tidak terjangkau: cek STORE_URL, deploy Worker, dan koneksi.';
+                else if (/HTTP (401|403)/i.test(chunkErr.message)) petunjuk = ' — cek secret BOT_TOKEN di Worker.';
+                item.statusText = `Gagal (chunk ${i + 1}/${totalChunks}): ${chunkErr.message}${petunjuk}`;
                 setStatusText(item.statusText);
                 showToast(`${customName}: upload gagal dan dihentikan (${chunkErr.message})`, true);
             }
