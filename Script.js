@@ -199,10 +199,11 @@ function disableNativeZoom() {
 // Jangan tulis email/password di sini, file ini bisa dibaca publik.
 const AKUN_GAS = [
     { akun: "akun1", url: "https://script.google.com/macros/s/AKfycbz5LG2qUtWPS1Uoa24imsgFvVcVxOu4ZGsjzSdI7622fR6q9l_MNE4mp72HNMNb4q8Cvw/exec" },
-    { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
-    { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
+    { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" },
+    { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec"},
+    
 ];
-const STORE_URL = "https://gwadeving-store.gwendikawaitta.workers.dev/"; // isi URL Worker, contoh https://gwadeving-store.xxx.workers.dev
+const STORE_URL = "https://gwadeving-store.gwendikawaitta.workers.dev" // isi URL Worker, contoh https://gwadeving-store.xxx.workers.dev
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
 const GAS_API_KEY = "GwadevingProduction";
 // PATCH: dulu cuma 1 spreadsheet (SPREADSHEET_ID). Sekarang jadi ARRAY supaya
@@ -4956,43 +4957,20 @@ function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevS
 
 let sharedUI = { signature: null };
 let sharedTrashShown = false;      // halaman sedang menampilkan 404 karena item ada di Sampah (bisa pulih)
-let sharedNotFoundStreak = 0;      // >0 = data dari Worker kosong, sedang dikonfirmasi ke GAS live
-let sharedAuthWallShown = false;   // halaman sedang menampilkan "Akses Terbatas" (bisa pulih kalau akses dibuka lagi)
-let sharedLastLiveCheck = 0;       // kapan terakhir konfirmasi ke GAS live (dibatasi supaya tidak membebani GAS)
-const SHARED_LIVE_CHECK_MS = 3000;
-
-// Tampilkan dinding "Akses Terbatas" SECARA LIVE, tanpa menghentikan polling --
-// supaya begitu pemilik membuka aksesnya lagi, halaman ikut pulih sendiri.
-function sharedEnterAuthWall_(info, uploadingHere) {
-    closePreviewModal(); hideSharedUploadFab();
-    sharedDownloadCancelled = true;
-    if (globalAbortController) { globalAbortController.abort(); globalAbortController = null; }
-    hideLoadingOverlay();
-    if (uploadingHere || (sharedUploadActive && isUploadInProgress)) {
-        closeUploadModal(); isUploadInProgress = false;
-        showToast("Upload dibatalkan: akses ke folder ini baru saja dicabut/diubah pemiliknya.", true);
-    }
-    if (!sharedAuthWallShown) {
-        sharedAuthWallShown = true; sharedTrashShown = false; sharedUI.signature = null;
-        renderSharedAuthWall({ ownerName: (info && info.ownerName) || (pendingShareResolved && pendingShareResolved.ownerName) || 'Pemilik' });
-        updateSharedViewChrome();
-    }
-}
+let sharedNotFoundStreak = 0;      // berapa tick berturut-turut baris share tidak ditemukan
 
 function startSharedPolling(code) {
     stopSharedPolling();
     sharedUI = { signature: null };
     sharedHasRenderedOnce = false;
-    sharedNotFoundStreak = 0; sharedLastLiveCheck = 0;
-    sharedAuthWallShown = !!(pendingShareResolved && pendingShareResolved.success !== false && pendingShareResolved.authorized === false);
 
     sharedPollTimer = setInterval(async () => {
         if (pendingShareCode !== code || document.getElementById('shared-view').style.display === 'none') { stopSharedPolling(); return; }
 
         const uploadingHere = isUploadInProgress && sharedUploadActive;
-        // (Dulu di sini ada "masa tenang" 45 dtk setelah pemilik menulis di browser yang sama,
-        // yang membuat halaman share tidak berubah selama itu. Data sekarang dibaca dari
-        // Worker/GAS yang selalu live & berversi, bukan gviz yang basi -- jadi dihapus.)
+        // Masa tenang pasca-tulis milik viewer ini sendiri (rename): gviz bisa
+        // basi dan menimpa balik hasil yang sudah terverifikasi -> tunda tick.
+        if (!uploadingHere && isInGvizCooldown(code)) return;
         if (!sharedNotFoundStreak && !perluSegar_('share:' + code)) return;
 
         // Simpan epoch navigasi SEKARANG, sebelum fetch di bawah berjalan --
@@ -5008,39 +4986,19 @@ function startSharedPolling(code) {
         if (tickEpoch !== sharedNavEpoch) return; // ada navigasi lain yang lebih baru -- buang hasil ini
 
         if (!r.ok && r.notFound) {
-            // AKAR MASALAH "harus refresh dulu": Worker sengaja mengirim data KOSONG ke siapa pun
-            // yang tidak (lagi) berhak -- jadi "akses dicabut / dibatasi / folder dihapus" tampak
-            // sama persis dengan "baris share tidak ada". Jangan menebak: tanya GAS (live) dan
-            // TERAPKAN jawabannya, tiap beberapa detik, sampai datanya kembali normal.
-            sharedNotFoundStreak = 1; // lewati perluSegar_ (Worker diam) -> terus konfirmasi ke GAS
-            if (Date.now() - sharedLastLiveCheck < SHARED_LIVE_CHECK_MS) return;
-            sharedLastLiveCheck = Date.now();
-            const live = await callGasAPIFetch('resolve_share', { shareId: code, viewerUid: sharedViewerUid, subPath: null });
-            if (tickEpoch !== sharedNavEpoch || pendingShareCode !== code) return;
-            if (!live || live.networkError) return; // gangguan jaringan -- coba lagi nanti, jangan ubah apa pun
-
-            if (live.notFound) { // link benar2 dihapus
-                stopSharedPolling(); closePreviewModal(); hideSharedUploadFab(); hideLoadingOverlay();
-                sharedDownloadCancelled = true; sharedAuthWallShown = false;
-                renderShare404();
-            } else if (live.deleted) { // folder/berkas dihapus pemilik
-                closePreviewModal(); hideSharedUploadFab(); hideLoadingOverlay();
-                sharedDownloadCancelled = true; sharedAuthWallShown = false;
-                if (uploadingHere) { closeUploadModal(); isUploadInProgress = false; showToast("Upload dibatalkan: folder ini dihapus oleh pemiliknya.", true); }
-                if (live.inTrash) { if (!sharedTrashShown) { sharedTrashShown = true; renderShare404(); } } // tetap dipantau, bisa pulih
-                else { stopSharedPolling(); renderShare404(); }
-            } else if (live.authorized === false) { // dibatasi / dicabut / diubah ke "hanya saya"
-                sharedEnterAuthWall_(live, uploadingHere);
-            } else if (live.authorized && live.success !== false) {
-                // Sudah berhak lagi, tapi Worker belum mengirim datanya -> paksa tarik ulang.
-                if (live.ownerId) pantauAkun_(live.ownerId); // ikut pantau perubahan pemilik via WebSocket
-                versiLive_++; sharedNotFoundStreak = 0; sharedLastLiveCheck = 0;
+            // Jangan langsung 404 dari 1 kali baca gviz basi. Tapi kalau berturut-turut
+            // tidak ketemu DAN GAS (live) juga bilang tidak ada -> dihapus permanen: 404 final.
+            sharedNotFoundStreak++;
+            if (sharedNotFoundStreak >= 4) {
+                const live = await callGasAPIFetch('resolve_share', { shareId: code, viewerUid: sharedViewerUid, subPath: null });
+                if (live && live.notFound) {
+                    stopSharedPolling(); closePreviewModal(); hideSharedUploadFab();
+                    hideLoadingOverlay(); renderShare404();
+                } else sharedNotFoundStreak = 0;
             }
             return;
         }
         sharedNotFoundStreak = 0;
-        // Akses dibuka lagi setelah sempat dibatasi -> muat ulang halaman supaya semuanya bersih.
-        if (sharedAuthWallShown && r.ok && r.authorized) { location.reload(); return; }
         if (!r.ok && r.deleted && r.inTrash) {
             // Ada di SAMPAH pemilik: tampilkan 404, tapi TETAP memantau. Link tidak
             // berubah; begitu dipulihkan halaman ini langsung terbuka lagi.
@@ -5059,7 +5017,15 @@ function startSharedPolling(code) {
             return;
         }
         if (r.ok && !r.authorized) {
-            sharedEnterAuthWall_(r, uploadingHere); // polling TETAP jalan supaya pulih saat akses dibuka lagi
+            stopSharedPolling(); closePreviewModal(); hideSharedUploadFab();
+            sharedDownloadCancelled = true;
+            if (globalAbortController) { globalAbortController.abort(); globalAbortController = null; }
+            hideLoadingOverlay();
+            if (sharedUploadActive && isUploadInProgress) {
+                closeUploadModal();
+                showToast("Upload dibatalkan: akses ke folder ini baru saja dicabut/diubah pemiliknya.", true);
+            }
+            renderSharedAuthWall(r);
             return;
         }
         if (!r.ok) return; // bentuk kegagalan lain yang tak terduga -- aman diabaikan, dicoba lagi tick berikutnya
