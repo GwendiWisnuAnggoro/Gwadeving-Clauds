@@ -199,11 +199,10 @@ function disableNativeZoom() {
 // Jangan tulis email/password di sini, file ini bisa dibaca publik.
 const AKUN_GAS = [
     { akun: "akun1", url: "https://script.google.com/macros/s/AKfycbz5LG2qUtWPS1Uoa24imsgFvVcVxOu4ZGsjzSdI7622fR6q9l_MNE4mp72HNMNb4q8Cvw/exec" },
-    { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" },
-    { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec"},
-    
+    { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
+    { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
 ];
-const STORE_URL = "https://gwadeving-store.gwendikawaitta.workers.dev" // isi URL Worker, contoh https://gwadeving-store.xxx.workers.dev
+const STORE_URL = "https://gwadeving-store.gwendikawaitta.workers.dev/"; // isi URL Worker, contoh https://gwadeving-store.xxx.workers.dev
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
 const GAS_API_KEY = "GwadevingProduction";
 // PATCH: dulu cuma 1 spreadsheet (SPREADSHEET_ID). Sekarang jadi ARRAY supaya
@@ -353,7 +352,7 @@ let currentSharedPreviewIndex = -1;
 // sendiri, per shareId untuk halaman share) dan disimpan di localStorage
 // supaya juga kepakai lintas tab/lintas reload (kasus "halaman shared" biasanya
 // dibuka di tab/reload terpisah dari tempat privasinya diubah).
-const GVIZ_COOLDOWN_MS = 45000; // Cache gviz Google umumnya kedaluwarsa < 1 menit
+const GVIZ_COOLDOWN_MS = 5000; // Cache gviz Google umumnya kedaluwarsa < 1 menit
 function markRecentWrite(scopeKey) {
     if (!scopeKey) return;
     try { localStorage.setItem('gviz_cooldown_' + scopeKey, String(Date.now())); } catch (e) {}
@@ -1078,7 +1077,7 @@ function tarik_(uid, share) {
     const nama = share ? 's:' + share + ':' + (uid || '') : 'u:' + uid;
     const g = gudang_[nama] || (gudang_[nama] = (!share && baca_('gwadeving_data_' + uid, null)) || { v: 0, rows: {} });
     if (g.proses) return g.proses;
-    if (g.live === versiLive_ && Date.now() - g.t < (liveOk_ ? 1800000 : 30000)) return Promise.resolve(g);
+    if (g.live === versiLive_ && Date.now() - g.t < (liveOk_ ? 1800000 : 10000)) return Promise.resolve(g);
     const live = versiLive_;
     g.proses = fetch(STORE_URL.replace(/\/$/, '') + '/sync', { method: 'POST', body: JSON.stringify({ s: share || '', tok: token_[uid] || '', since: g.v }) })
         .then(async r => {
@@ -1163,10 +1162,19 @@ setInterval(() => {
     if (Date.now() - pong_ > 150000) { liveOk_ = false; sambungLive_(); }
     else ws_.send('ping');
 }, 60000);
+// PATCH: HP sering membekukan WebSocket saat tab di latar belakang -> begitu tab aktif lagi
+// / online kembali, paksa ambil data terbaru dan sambungkan ulang sinyal realtime.
+function segeraSegar_() {
+    versiLive_++;
+    if (!ws_ || ws_.readyState > 1) { jedaSambung_ = 2000; sambungLive_(); }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) segeraSegar_(); });
+window.addEventListener('online', segeraSegar_);
+window.addEventListener('pageshow', e => { if (e.persisted) segeraSegar_(); });
 function perluSegar_(kunci) {
     if (document.hidden) return false;
     const x = sudahSegar_[kunci] || { v: 0, t: 0 };
-    if (x.v === versiLive_ && Date.now() - x.t < (liveOk_ ? 1800000 : 30000)) return false;
+    if (x.v === versiLive_ && Date.now() - x.t < (liveOk_ ? 1800000 : 10000)) return false;
     sudahSegar_[kunci] = { v: versiLive_, t: Date.now() };
     return true;
 }
@@ -4957,12 +4965,24 @@ function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevS
 
 let sharedUI = { signature: null };
 let sharedTrashShown = false;      // halaman sedang menampilkan 404 karena item ada di Sampah (bisa pulih)
+let sharedAuthWallShown = false;   // halaman sedang menampilkan "Akses Terbatas" karena izin dicabut (tetap dipantau)
+function showSharedAuthWallLive_(info) {
+    closePreviewModal(); hideSharedUploadFab(); hideLoadingOverlay();
+    sharedDownloadCancelled = true;
+    if (globalAbortController) { globalAbortController.abort(); globalAbortController = null; }
+    if (sharedUploadActive && isUploadInProgress) {
+        closeUploadModal(); isUploadInProgress = false;
+        showToast("Upload dibatalkan: akses ke folder ini baru saja dicabut/diubah pemiliknya.", true);
+    }
+    if (!sharedAuthWallShown) { sharedAuthWallShown = true; renderSharedAuthWall(info || {}); }
+}
 let sharedNotFoundStreak = 0;      // berapa tick berturut-turut baris share tidak ditemukan
 
 function startSharedPolling(code) {
     stopSharedPolling();
     sharedUI = { signature: null };
     sharedHasRenderedOnce = false;
+    sharedAuthWallShown = false; sharedTrashShown = false; sharedNotFoundStreak = 0;
 
     sharedPollTimer = setInterval(async () => {
         if (pendingShareCode !== code || document.getElementById('shared-view').style.display === 'none') { stopSharedPolling(); return; }
@@ -4989,12 +5009,23 @@ function startSharedPolling(code) {
             // Jangan langsung 404 dari 1 kali baca gviz basi. Tapi kalau berturut-turut
             // tidak ketemu DAN GAS (live) juga bilang tidak ada -> dihapus permanen: 404 final.
             sharedNotFoundStreak++;
-            if (sharedNotFoundStreak >= 4) {
+            if (sharedNotFoundStreak >= 2) {
                 const live = await callGasAPIFetch('resolve_share', { shareId: code, viewerUid: sharedViewerUid, subPath: null });
+                if (tickEpoch !== sharedNavEpoch) return;
+                sharedNotFoundStreak = 0;
                 if (live && live.notFound) {
                     stopSharedPolling(); closePreviewModal(); hideSharedUploadFab();
                     hideLoadingOverlay(); renderShare404();
-                } else sharedNotFoundStreak = 0;
+                } else if (live && live.authorized === false) {
+                    // PATCH: izin dicabut/dibatasi pemilik -> ganti UI seketika (tetap dipantau supaya pulih otomatis)
+                    showSharedAuthWallLive_(live);
+                } else if (live && live.deleted) {
+                    closePreviewModal(); hideSharedUploadFab(); hideLoadingOverlay();
+                    if (live.inTrash) { if (!sharedTrashShown) { sharedTrashShown = true; renderShare404(); } }
+                    else { stopSharedPolling(); renderShare404(); }
+                } else if (live && live.success === false && /akses ditolak/i.test(live.message || '')) {
+                    showSharedAuthWallLive_({ ownerName: (pendingShareResolved && pendingShareResolved.ownerName) || 'Pemilik', privacy: 'restricted' });
+                }
             }
             return;
         }
@@ -5008,6 +5039,7 @@ function startSharedPolling(code) {
             return;
         }
         if (sharedTrashShown && r.ok) { sharedTrashShown = false; location.reload(); return; }
+        if (sharedAuthWallShown && r.ok && r.authorized) { sharedAuthWallShown = false; location.reload(); return; }
         if (!r.ok && r.deleted) {
             stopSharedPolling(); closePreviewModal(); hideSharedUploadFab();
             sharedDownloadCancelled = true;
@@ -5016,18 +5048,7 @@ function startSharedPolling(code) {
             renderShare404();
             return;
         }
-        if (r.ok && !r.authorized) {
-            stopSharedPolling(); closePreviewModal(); hideSharedUploadFab();
-            sharedDownloadCancelled = true;
-            if (globalAbortController) { globalAbortController.abort(); globalAbortController = null; }
-            hideLoadingOverlay();
-            if (sharedUploadActive && isUploadInProgress) {
-                closeUploadModal();
-                showToast("Upload dibatalkan: akses ke folder ini baru saja dicabut/diubah pemiliknya.", true);
-            }
-            renderSharedAuthWall(r);
-            return;
-        }
+        if (r.ok && !r.authorized) { showSharedAuthWallLive_(r); return; }
         if (!r.ok) return; // bentuk kegagalan lain yang tak terduga -- aman diabaikan, dicoba lagi tick berikutnya
 
         if (r.itemType === 'folder') sharedLevelSnapshots = r.snapshots || [];
@@ -5140,7 +5161,9 @@ function renderSharedAuthWall(res) {
         <div class="shared-auth-wall">
             <span class="material-symbols-rounded">lock_person</span>
             <h2 style="font-size:20px; font-weight:800; color:var(--text-primary);">Akses Terbatas</h2>
-            <p style="color:var(--text-muted); font-size:13.5px; max-width:340px;">${escapeHtml(res.ownerName)} hanya memberikan akses ke akun tertentu untuk item ini. Login dengan akun yang diberi akses untuk membukanya.</p>
+            <p style="color:var(--text-muted); font-size:13.5px; max-width:340px;">${res.privacy === 'private'
+                ? escapeHtml(res.ownerName || 'Pemilik') + ' membatasi akses item ini (hanya pemilik). Login dengan akun pemilik untuk membukanya.'
+                : escapeHtml(res.ownerName || 'Pemilik') + ' hanya memberikan akses ke akun tertentu untuk item ini. Login dengan akun yang diberi akses untuk membukanya.'}</p>
         </div>`;
     document.getElementById('share-login-text').innerText = 'Login untuk membuka item ini';
     document.getElementById('share-login-prompt').style.display = 'flex';
@@ -5263,7 +5286,11 @@ async function navigateSharedTo() {
 async function getSharedFileChunks(fileId, ownerId, shareId, viewerUid) {
     // Shared previews/downloads MUST be authorized server-side. Do not read
     // chunks directly from the public spreadsheet because that bypasses share ACLs.
-    return await callGasAPIFetch('get_chunks', { fileId: fileId, shareId: shareId, viewerUid: viewerUid });
+    const res = await callGasAPIFetch('get_chunks', { fileId: fileId, shareId: shareId, viewerUid: viewerUid });
+    // PATCH: gagal (dihapus/dibatasi) -> tampilan shared sudah basi; paksa tick polling berikutnya
+    // mengambil data terbaru supaya daftar langsung berubah tanpa refresh manual.
+    if (!res || !res.success) { versiLive_++; sharedNotFoundStreak = Math.max(sharedNotFoundStreak, 1); }
+    return res;
 }
 
 async function renderSharedFileBody(res, shareId, viewerUid) {
