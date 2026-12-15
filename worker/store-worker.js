@@ -79,12 +79,9 @@ export class Store extends DurableObject {
     since = since > 0 && since <= v ? since : 0;
     let owner = uid, boleh = null;
     if (s) {
-      // baris share dicari TERMASUK yang sudah dihapus (d NULL) supaya pemiliknya tetap diketahui:
-      // penonton yang ditolak/ditutup tetap bisa dipantau (WebSocket) dan dapat sinyal begitu akses berubah
-      const found = this.q("SELECT o, d FROM r WHERE t = 'DB_05' AND i = ?", s)[0];
-      const share = found && found.d && JSON.parse(found.d);
-      if (!share) return { v, reset: true, up: [], del: [], owner: found ? found.o : '', gone: true };
-      if (!izin(share, uid)) return { v, reset: true, up: [], del: [], owner: share[3], ownerName: share[4], denied: true };
+      const found = this.q("SELECT d FROM r WHERE t = 'DB_05' AND i = ? AND d IS NOT NULL", s)[0];
+      const share = found && JSON.parse(found.d);
+      if (!share || !izin(share, uid)) return { v, reset: true, up: [], del: [] };
       owner = share[3];
       // perubahan privasi/folder bisa mengubah apa yang boleh dilihat -> kirim ulang cakupan itu
       if (this.q("SELECT 1 FROM r WHERE o = ? AND v > ? AND t IN ('DB_03','DB_05') LIMIT 1", owner, since).length) since = 0;
