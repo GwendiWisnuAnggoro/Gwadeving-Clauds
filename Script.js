@@ -202,7 +202,7 @@ const AKUN_GAS = [
     { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
     { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
 ];
-const STORE_URL = ""; // isi URL Worker, contoh https://gwadeving-store.xxx.workers.dev
+const STORE_URL = "https://gwadeving-store.gwendikawaitta.workers.dev/"; // isi URL Worker, contoh https://gwadeving-store.xxx.workers.dev
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
 const GAS_API_KEY = "GwadevingProduction";
 // PATCH: dulu cuma 1 spreadsheet (SPREADSHEET_ID). Sekarang jadi ARRAY supaya
