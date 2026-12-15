@@ -199,10 +199,11 @@ function disableNativeZoom() {
 // Jangan tulis email/password di sini, file ini bisa dibaca publik.
 const AKUN_GAS = [
     { akun: "akun1", url: "https://script.google.com/macros/s/AKfycbz5LG2qUtWPS1Uoa24imsgFvVcVxOu4ZGsjzSdI7622fR6q9l_MNE4mp72HNMNb4q8Cvw/exec" },
-    { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
-    { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
+    { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" },
+    { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec"},
+    
 ];
-const STORE_URL = "https://gwadeving-store.gwendikawaitta.workers.dev/"; // isi URL Worker, contoh https://gwadeving-store.xxx.workers.dev
+const STORE_URL = "https://gwadeving-store.gwendikawaitta.workers.dev" // isi URL Worker, contoh https://gwadeving-store.xxx.workers.dev
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
 const GAS_API_KEY = "GwadevingProduction";
 // PATCH: dulu cuma 1 spreadsheet (SPREADSHEET_ID). Sekarang jadi ARRAY supaya
@@ -1087,7 +1088,7 @@ function tarik_(uid, share) {
             d.del.forEach(k => delete g.rows[k]);
             d.up.forEach(([t, k, row]) => { g.rows[k] = [t, row]; });
             const berubah = d.v !== g.v;
-            Object.assign(g, { v: d.v, live, t: Date.now(), denied: !!d.denied, gone: !!d.gone, ownerName: d.ownerName || '' });
+            Object.assign(g, { v: d.v, live, t: Date.now() });
             if (d.owner) pantauAkun_(d.owner);
             if (!share && berubah) tulis_('gwadeving_data_' + uid, { v: g.v, rows: g.rows });
             return g;
@@ -4479,7 +4480,7 @@ async function handleSharedLink(code) {
         renderShare404();
         return;
     }
-    pendingShareCode = code; sharedWallActive = false;
+    pendingShareCode = code;
     sharedSelectedIds.clear(); sharedIsSelecting = false;
     document.getElementById('login-view').style.display = 'none';
     document.getElementById('app-layout').style.display = 'none';
@@ -4956,7 +4957,6 @@ function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevS
 
 let sharedUI = { signature: null };
 let sharedTrashShown = false;      // halaman sedang menampilkan 404 karena item ada di Sampah (bisa pulih)
-let sharedWallActive = false;       // halaman sedang menampilkan "Akses Terbatas" (tetap dipantau, buka otomatis saat akses diberikan)
 let sharedNotFoundStreak = 0;      // berapa tick berturut-turut baris share tidak ditemukan
 
 function startSharedPolling(code) {
@@ -4982,14 +4982,7 @@ function startSharedPolling(code) {
         const raw = await fetchRawSheets().catch(() => null);
         if (!raw) return; // hiccup jaringan sesaat -- coba lagi tick berikutnya, jangan ubah apa pun
 
-        // Sinyal langsung dari Worker: akses ditutup (denied) atau share sudah hilang (gone).
-        // Worker tidak mengirim isi apa pun ke penonton yang ditolak, jadi tanpa ini baris share
-        // dianggap "tidak ketemu" lalu diabaikan dan halaman tetap menampilkan isi lama sampai di-refresh.
-        const gw = gudang_['s:' + code + ':' + (sharedViewerUid || '')];
-        let r;
-        if (gw && gw.denied) r = { ok: true, authorized: false, ownerName: gw.ownerName || (pendingShareResolved && pendingShareResolved.ownerName) || '' };
-        else if (gw && gw.gone) { sharedNotFoundStreak = 4; r = { ok: false, deleted: true, inTrash: false }; }
-        else r = resolveSharedViewFromRaw(raw, code, sharedViewerUid, sharedPathSegments);
+        const r = resolveSharedViewFromRaw(raw, code, sharedViewerUid, sharedPathSegments);
         if (tickEpoch !== sharedNavEpoch) return; // ada navigasi lain yang lebih baru -- buang hasil ini
 
         if (!r.ok && r.notFound) {
@@ -5023,10 +5016,8 @@ function startSharedPolling(code) {
             renderShare404();
             return;
         }
-        if (sharedWallActive && r.ok && r.authorized) { sharedWallActive = false; location.reload(); return; } // akses dibuka lagi -> buka otomatis
         if (r.ok && !r.authorized) {
-            if (sharedWallActive) return; // sudah tampil "Akses Terbatas", tetap dipantau tanpa render ulang
-            closePreviewModal(); hideSharedUploadFab();
+            stopSharedPolling(); closePreviewModal(); hideSharedUploadFab();
             sharedDownloadCancelled = true;
             if (globalAbortController) { globalAbortController.abort(); globalAbortController = null; }
             hideLoadingOverlay();
@@ -5131,7 +5122,6 @@ function refreshOpenSharedPreviewMetaIfNeeded() {
 function stopSharedPolling() { if (sharedPollTimer) { clearInterval(sharedPollTimer); sharedPollTimer = null; } }
 
 function renderShare404() {
-    sharedWallActive = false;
     document.getElementById('shared-owner-banner').style.display = 'none';
     document.getElementById('shared-breadcrumb').style.display = 'none';
     hideSharedUploadFab();
@@ -5144,7 +5134,6 @@ function renderShare404() {
 }
 
 function renderSharedAuthWall(res) {
-    sharedWallActive = true;
     document.getElementById('shared-breadcrumb').style.display = 'none';
     hideSharedUploadFab();
     document.getElementById('shared-body').innerHTML = `
