@@ -198,11 +198,9 @@ function disableNativeZoom() {
 // url = URL deployment (berakhiran /exec). Baris dengan url kosong dilewati.
 // Jangan tulis email/password di sini, file ini bisa dibaca publik.
 const AKUN_GAS = [
-    { akun: "akun1", url: "https://script.google.com/macros/s/AKfycbykiMleti8gpCdAqTlHy3ZQ083cDx9xXuuLvGSTwIv69K2C1cRur4QERkinaiFe23yO/exec" },
-    { akun: "akun2", url: "" },
-    { akun: "akun3", url: "" },
-    { akun: "akun4", url: "" },
-    { akun: "akun5", url: "" },
+    { akun: "akun1", url: "https://script.google.com/macros/s/AKfycbz5LG2qUtWPS1Uoa24imsgFvVcVxOu4ZGsjzSdI7622fR6q9l_MNE4mp72HNMNb4q8Cvw/exec" },
+    { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
+    { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
 ];
 const STORE_URL = ""; // isi URL Worker, contoh https://gwadeving-store.xxx.workers.dev
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
