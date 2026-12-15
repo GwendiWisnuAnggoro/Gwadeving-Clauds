@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gwadeving-cloud-v10';
+const CACHE_NAME = 'gwadeving-cloud-v11';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
