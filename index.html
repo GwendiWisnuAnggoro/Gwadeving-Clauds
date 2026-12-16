@@ -488,6 +488,9 @@
                     <button class="icon-btn" style="padding: 4px;" onclick="copyShareLink()" title="Salin Link"><span class="material-symbols-rounded" style="font-size:16px;">content_copy</span></button>
                 </div>
                 
+                <p id="share-inherit-note" style="display:none; font-size:11px; color:var(--text-muted); margin-bottom: 12px; line-height:1.4;">
+                    <span class="material-symbols-rounded" style="font-size:12px; vertical-align:-2px; color:var(--primary);">link</span> Link ini mengikuti akses folder induknya. Kalau akses induk diubah atau dicabut, link ini ikut berubah otomatis.
+                </p>
                 <p id="share-cascade-note" style="display:none; font-size:11px; color:var(--text-muted); margin-bottom: 12px; line-height:1.4;">
                     <span class="material-symbols-rounded" style="font-size:12px; vertical-align:-2px; color:var(--primary);">info</span> Perubahan berlaku untuk semua isi folder.
                 </p>
@@ -636,6 +639,6 @@
         <input type="hidden" name="payload" id="hidden_form_payload">
     </form>
 
-    <script src="Script.js?v=20" defer></script>
+    <script src="Script.js?v=22" defer></script>
 </body>
 </html>
