@@ -993,6 +993,12 @@ async function fetchWithRetryRaw(url, { retries = 2, timeoutMs = 60000, onProgre
 }
 
 async function fetchBinaryWithFallback(url, onProgress, signal) {
+    // PATCH v10: URL milik Worker sendiri (STORE_URL) sudah mengirim header CORS, jadi diambil
+    // LANGSUNG. Dulu semua URL dilempar dulu ke proxy lama (Worker 1/2, corsproxy.io, allorigins)
+    // yang sekarang menolak (401/403/CORS) dan membuang waktu + kuota Worker.
+    if (STORE_URL && String(url).startsWith(STORE_URL.replace(/\/$/, '') + '/')) {
+        return await fetchWithRetryRaw(url, { retries: 3, timeoutMs: 60000, onProgress, signal });
+    }
     for (const proxy of CORS_PROXY_BUILDERS) {
         try { return await fetchWithRetryRaw(proxy.build(url), { retries: 1, timeoutMs: 30000, onProgress, signal }); } catch (e) { if (signal && signal.aborted) throw e; }
     }
