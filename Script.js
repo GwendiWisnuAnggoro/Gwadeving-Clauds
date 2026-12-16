@@ -57,7 +57,7 @@ async function getDirectTelegramUrls(chunksMeta, signal) {
             min-width: 0;
             overflow-x: auto !important;
             overflow-y: hidden !important;
-            text-overflow: ellipsis;
+            text-overflow: clip !important;
             white-space: nowrap !important;
             scrollbar-width: none;
             -ms-overflow-style: none;
@@ -76,6 +76,15 @@ async function getDirectTelegramUrls(chunksMeta, signal) {
         .account-item, .account-item > div, .shared-owner-banner, .upload-queue-info {
             min-width: 0;
         }
+        /* nama + format dipisah: nama bisa digeser, format (.mp4 dll) selalu terlihat di ujung kanan */
+        .nm-row { display: flex; align-items: flex-start; max-width: 100%; min-width: 0; white-space: nowrap; }
+        .nm-name {
+            flex: 0 1 auto; min-width: 0; display: block;
+            overflow-x: auto; overflow-y: hidden; text-overflow: clip; white-space: nowrap;
+            scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+        }
+        .nm-name::-webkit-scrollbar { display: none; }
+        .nm-ext, .nm-fix { flex: 0 0 auto; white-space: pre; }
         #shared-body, #shared-body > * { min-width: 0; max-width: 100%; }
         #confirm-message, .modal-content p { overflow-wrap: anywhere; }
         #breadcrumb-nav {
@@ -224,7 +233,7 @@ const AKUN_GAS = [
 ];
 
 const STORE_URL = String("https://gwadeving-store.gwendikawaitta.workers.dev").trim().replace(/\/+$/, ""); // isi URL Worker DI DALAM tanda kutip "", contoh https://gwadeving-store.xxx.workers.dev (garis miring di akhir otomatis dibuang)
-console.info('[Gwadeving] build v17 | STORE_URL =', STORE_URL);
+console.info('[Gwadeving] build v20 | STORE_URL =', STORE_URL);
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
 const GAS_API_KEY = "GwadevingProduction";
 // PATCH: dulu cuma 1 spreadsheet (SPREADSHEET_ID). Sekarang jadi ARRAY supaya
@@ -774,6 +783,32 @@ async function login(afterLoginCallback) {
             showToast((res && res.message) || "Username atau sandi salah.", true);
         }
     } finally { btn.disabled = false; btn.innerHTML = originalText; }
+}
+
+// ===== Nama + format dipisah =====
+// Nama panjang bisa digeser, format file (.mp4, .pdf, dll) ditaruh terpisah di kanan sehingga
+// tidak pernah terpotong/tertimpa. pre/post = teks tetap di kiri/kanan (mis. Bagikan "...").
+function nameExtHTML_(name, ext, pre, post) {
+    name = String(name == null ? '' : name);
+    ext = String(ext || '').toLowerCase();
+    let e = '';
+    if (ext && ext !== 'sys_folder') {
+        const suf = '.' + ext;
+        if (name.toLowerCase().endsWith(suf)) { e = name.slice(name.length - suf.length); name = name.slice(0, name.length - suf.length); }
+        else e = suf;
+    }
+    return '<span class="nm-row">' + (pre ? '<span class="nm-fix">' + escapeHtml(pre) + '</span>' : '')
+        + '<span class="nm-name">' + escapeHtml(name) + '</span>'
+        + (e ? '<span class="nm-ext">' + escapeHtml(e) + '</span>' : '')
+        + (post ? '<span class="nm-fix">' + escapeHtml(post) + '</span>' : '') + '</span>';
+}
+function setNameExt_(el, name, ext, pre, post) {
+    if (!el) return;
+    const e = String(ext || '').toLowerCase();
+    let full = String(name == null ? '' : name);
+    if (e && e !== 'sys_folder' && !full.toLowerCase().endsWith('.' + e)) full += '.' + e;
+    el.innerHTML = nameExtHTML_(name, ext, pre, post);
+    el.title = (pre || '') + full + (post || '');
 }
 
 // ===== Aturan nama akun =====
@@ -1691,7 +1726,7 @@ function refreshOpenPreviewMetaIfNeeded() {
     const ext = (fresh.format || '').toLowerCase();
     if (ext && !displayName.toLowerCase().endsWith('.' + ext)) displayName += '.' + ext;
     const titleEl = document.getElementById('preview-filename');
-    if (titleEl && titleEl.innerText !== displayName) { titleEl.innerText = displayName; titleEl.title = displayName; }
+    if (titleEl && titleEl.title !== displayName) setNameExt_(titleEl, fresh.name, ext);
     let fText = fresh.folder && fresh.folder !== "#*null*#" ? `Folder: ${fresh.folder.split('/').pop()}` : 'Beranda';
     if (currentTab === 'trash') fText = 'Di Dalam Sampah';
     const folderInfoEl = document.getElementById('preview-folder-info');
@@ -1769,6 +1804,14 @@ async function autoPurgeExpiredTrash_(force) {
         }
     } finally { autoPurgeBusy = false; }
 }
+
+let autoPurgeLastTick_ = 0;
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden || !currentOwnerId) return;
+    if (Date.now() - autoPurgeLastTick_ < 3600000) return;
+    autoPurgeLastTick_ = Date.now();
+    autoPurgeExpiredTrash_(true); // hanya memanggil server kalau daftar sampah punya item yang sudah lewat 30 hari
+});
 
 async function syncData() {
     try { return await syncDataInner_(); } finally { autoPurgeExpiredTrash_(false); }
@@ -2182,7 +2225,7 @@ function buildFileCard_(f) {
         <button class="icon-btn file-menu-btn" onclick="openFileMenu(event, '${f.id}')"><span class="material-symbols-rounded" style="font-size:20px;">more_vert</span></button>
         <div class="file-thumbnail" id="thumb-${f.id}"><span class="material-symbols-rounded" style="font-size:42px; ${ext === 'sys_folder' ? 'color: var(--primary);' : ''}">${initialIcon}</span></div>
         <div class="file-info-area">
-            <span class="file-title-text" title="${safeFilename}">${safeFilename}</span>
+            <span class="file-title-text" title="${safeFilename}">${nameExtHTML_(f.name, ext)}</span>
             <span class="file-sub">${subText}</span>
             ${publicBadgeHTML}
         </div>
@@ -2571,8 +2614,7 @@ function openFileMenu(e, fileId) {
     const ext = (selectedFileForAction.format || '').toLowerCase();
     if (ext && !displayFilename.toLowerCase().endsWith('.' + ext)) displayFilename += '.' + ext;
 
-    document.getElementById('opt-file-title').innerText = displayFilename;
-    document.getElementById('opt-file-title').title = displayFilename;
+    setNameExt_(document.getElementById('opt-file-title'), selectedFileForAction.name, ext);
     const container = document.getElementById('file-opt-container');
     let html = '';
     
@@ -2601,6 +2643,41 @@ function openFileMenu(e, fileId) {
 
 function closeFileOptions() { document.getElementById('file-options-modal').style.display = 'none'; }
 
+// ===== Tanggal di Detail Informasi file (menu titik tiga) =====
+// "Diunggah"  : dari chunk pertama (up), atau dari ID file FILE_<waktu>_x untuk file lama.
+// "Tanggal file dibuat": tanggal file di perangkat saat diunggah (browser hanya memberi
+//   tanggal terakhir-diubah, yang untuk file baru biasanya sama dengan tanggal dibuat).
+const fileMetaCache_ = {};
+function tglIndo_(ms) {
+    try { return new Date(ms).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+    catch (e) { return new Date(ms).toString(); }
+}
+function tglUnggahDariId_(id) { const m = /^FILE_(\d{12,14})_/.exec(String(id || '')); return m ? Number(m[1]) : 0; }
+async function isiTanggalInfo_(item, fetchChunks) {
+    const upEl = document.getElementById('info-uploaded'), crEl = document.getElementById('info-created');
+    if (!upEl || !crEl || !item) return;
+    const idMs = tglUnggahDariId_(item.id);
+    let meta = fileMetaCache_[item.id];
+    upEl.innerText = meta ? (meta.up ? tglIndo_(meta.up) : 'Tidak tercatat') : (idMs ? tglIndo_(idMs) : 'Memuat...');
+    crEl.innerText = meta ? (meta.mod ? tglIndo_(meta.mod) : 'Tidak tercatat') : 'Memuat...';
+    if (meta) return;
+    try {
+        const res = await fetchChunks();
+        if (!res || !res.success || !res.data) throw new Error('chunk tidak ada');
+        let chunks = res.data;
+        if (typeof chunks === 'string') chunks = JSON.parse(chunks);
+        if (!Array.isArray(chunks) || !chunks.length) throw new Error('chunk kosong');
+        const c1 = chunks.find(c => c && c.part === 1) || chunks[0];
+        meta = { up: Number(c1.up) || idMs || 0, mod: Number(c1.mod) || 0 };
+        fileMetaCache_[item.id] = meta;
+    } catch (e) { meta = { up: idMs || 0, mod: 0 }; }
+    // modal sudah berpindah ke file lain / ditutup -> jangan timpa
+    const idNow = document.getElementById('info-id');
+    if (!idNow || idNow.innerText !== String(item.id)) return;
+    upEl.innerText = meta.up ? tglIndo_(meta.up) : 'Tidak tercatat';
+    crEl.innerText = meta.mod ? tglIndo_(meta.mod) : 'Tidak tercatat';
+}
+
 function openFileInfoModal() {
     closeFileOptions();
     if (!selectedFileForAction) return;
@@ -2608,12 +2685,12 @@ function openFileInfoModal() {
     const ext = (selectedFileForAction.format || '').toLowerCase();
     if (ext && !displayFilename.toLowerCase().endsWith('.' + ext)) displayFilename += '.' + ext;
 
-    document.getElementById('info-name').innerText = displayFilename;
-    document.getElementById('info-name').title = displayFilename;
+    setNameExt_(document.getElementById('info-name'), selectedFileForAction.name, ext);
     document.getElementById('info-format').innerText = ext || 'Tidak diketahui';
     document.getElementById('info-size').innerText = formatBytes(selectedFileForAction.size);
     document.getElementById('info-location').innerText = selectedFileForAction.folder ? selectedFileForAction.folder : 'Beranda';
     document.getElementById('info-id').innerText = selectedFileForAction.id;
+    { const it = selectedFileForAction, own = currentOwnerId; isiTanggalInfo_(it, () => callGasAPI('get_chunks', { fileId: it.id, ownerId: own })); }
 
     const exifContainer = document.getElementById('info-exif-container');
     exifContainer.innerHTML = '';
@@ -2865,8 +2942,9 @@ function openRenameModal() {
     document.getElementById('rename-ext-label').innerText = selectedFileForAction.format ? `.${selectedFileForAction.format}` : '';
     document.getElementById('rename-modal').style.display = 'flex';
 }
-function closeRenameModal() { document.getElementById('rename-modal').style.display = 'none'; }
+function closeRenameModal() { if (renameAsk_ && renameAsk_.modalId === 'rename-modal') { finishRenameAsk_(null); return; } document.getElementById('rename-modal').style.display = 'none'; }
 async function executeRenameFile() {
+    if (renameAsk_ && renameAsk_.modalId === 'rename-modal') { finishRenameAsk_(document.getElementById('rename-input').value); return; } // mode halaman shared
     let newName = document.getElementById('rename-input').value.trim();
     // FIX #5/#7: validasi panjang & karakter berbahaya sebelum dikirim.
     if (newName.length > 300) { showToast("Nama file terlalu panjang (maksimal 300 karakter).", true); return; }
@@ -3483,7 +3561,7 @@ function renderUploadQueue() {
                    <input type="text" value="${escapeHtml(qItem.customName)}" oninput="updateQueueName(${index}, this.value)" placeholder="Nama berkas...">
                    <span class="ext-label">${escapeHtml(qItem.ext ? '.' + qItem.ext : '')}</span>
                </div>`
-            : `<div class="uq-name">${escapeHtml(qItem.customName + (qItem.ext ? '.' + qItem.ext : ''))}</div>`;
+            : `<div class="uq-name">${nameExtHTML_(qItem.customName, qItem.ext)}</div>`;
 
         // FIX UI: satu status "selesai" saja (baris teks + ikon di bawah nama),
         // jadi TIDAK ada lagi ikon centang duplikat di sisi kanan kartu.
@@ -4085,6 +4163,14 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
     if (itemCancelled) return false;
     if (item.cancelRequested) return false;
 
+    // Tanggal unggah & tanggal file dibuat (menurut perangkat) disimpan di chunk pertama.
+    // Properti tambahan ini diabaikan kode lain yang hanya membaca part/telegramFileId,
+    // jadi tidak perlu mengubah GAS / skema database.
+    if (uploadedChunks.length) {
+        uploadedChunks[0].up = Date.now();
+        const lm = Number(fileInput && fileInput.lastModified);
+        if (lm > 0) uploadedChunks[0].mod = lm;
+    }
     item.metaAttempted = true;
     setStatusText(`${prefix}Menyimpan metadata...`);
     const fileEntry = { id: uniqueId, name: customName, originalName: fileInput.name, format: format, folder: folderTarget, size: fileInput.size, thumbId: thumbTelegramId };
@@ -4195,8 +4281,9 @@ async function openShareModal(itemType) {
         ? (selectedFileForAction.name + (selectedFileForAction.format ? '.' + selectedFileForAction.format : '')) 
         : targetId.split('/').pop();
         
-    document.getElementById('share-modal-title').innerText = 'Bagikan "' + displayName + '"';
-    document.getElementById('share-modal-title').title = 'Bagikan "' + displayName + '"';
+    setNameExt_(document.getElementById('share-modal-title'),
+        itemType === 'file' ? selectedFileForAction.name : targetId.split('/').pop(),
+        itemType === 'file' ? selectedFileForAction.format : '', 'Bagikan "', '"');
     document.getElementById('share-modal').style.display = 'flex';
     document.getElementById('share-link-box').style.display = 'none';
     
@@ -5178,7 +5265,7 @@ function refreshOpenSharedPreviewMetaIfNeeded() {
     const ext = (fresh.format || '').toLowerCase();
     if (ext && !displayName.toLowerCase().endsWith('.' + ext)) displayName += '.' + ext;
     const titleEl = document.getElementById('preview-filename');
-    if (titleEl && titleEl.innerText !== displayName) { titleEl.innerText = displayName; titleEl.title = displayName; }
+    if (titleEl && titleEl.title !== displayName) setNameExt_(titleEl, fresh.name, ext);
 }
 
 function stopSharedPolling() { if (sharedPollTimer) { clearInterval(sharedPollTimer); sharedPollTimer = null; } }
@@ -5349,7 +5436,7 @@ async function renderSharedFileBody(res, shareId, viewerUid) {
         : '';
     body.innerHTML = `
         <div style="max-width:700px; margin:0 auto; background:#fff; border-radius:var(--radius-lg); padding:24px; box-shadow:var(--shadow-card);">
-            <h2 class="nm-scroll" title="${escapeHtml(displayName)}" style="font-size:18px; font-weight:800; margin-bottom:4px;">${escapeHtml(displayName)}</h2>
+            <h2 title="${escapeHtml(displayName)}" style="font-size:18px; font-weight:800; margin-bottom:4px; min-width:0;">${nameExtHTML_(item.name, item.format)}</h2>
             <p style="font-size:12.5px; color:var(--text-muted); margin-bottom:18px;">${formatBytes(item.size)}</p>
             <div id="shared-preview-container" style="min-height:280px; background:#0f172a; border-radius:var(--radius-md); display:flex; align-items:center; justify-content:center; overflow:auto;"></div>
             <div style="display:flex; align-items:center; gap:10px;">
@@ -5376,8 +5463,37 @@ async function renderSharedFileBody(res, shareId, viewerUid) {
 // tersedia kalau linknya diberi peran Edit (lihat renderSharedFileBody).
 // Validasi cakupan & peran tetap dilakukan di server (action
 // 'shared_rename_file'), ini cuma UI-nya.
+// Rename di halaman shared memakai modal rename yang SAMA dengan drive sendiri
+// (#rename-modal untuk berkas, #rename-folder-modal untuk folder), bukan prompt() bawaan browser.
+// Mengembalikan Promise<string|null> (null = dibatalkan). suffix = format file, mis. ".mp4".
+let renameAsk_ = null; // { modalId, resolve, cleanup }
+function finishRenameAsk_(value) {
+    const a = renameAsk_; if (!a) return false;
+    renameAsk_ = null; a.cleanup();
+    document.getElementById(a.modalId).style.display = 'none';
+    a.resolve(value);
+    return true;
+}
+function askRename_(kind, defaultValue, suffix) {
+    return new Promise(resolve => {
+        if (renameAsk_) finishRenameAsk_(null); // sisa permintaan lama -> batal
+        const isFile = kind === 'file';
+        const modalId = isFile ? 'rename-modal' : 'rename-folder-modal';
+        const input = document.getElementById(isFile ? 'rename-input' : 'rename-folder-input');
+        input.value = defaultValue == null ? '' : String(defaultValue);
+        if (isFile) document.getElementById('rename-ext-label').innerText = suffix || '';
+        const onKey = e => {
+            if (e.key === 'Enter') { e.preventDefault(); finishRenameAsk_(input.value); }
+            else if (e.key === 'Escape') finishRenameAsk_(null);
+        };
+        input.addEventListener('keydown', onKey);
+        renameAsk_ = { modalId, resolve, cleanup: () => input.removeEventListener('keydown', onKey) };
+        document.getElementById(modalId).style.display = 'flex';
+        setTimeout(() => { input.focus(); input.select(); }, 50);
+    });
+}
 async function sharedRenameStandaloneFile(fileId, currentName, shareId, viewerUid) {
-    const newName = prompt("Nama baru untuk berkas ini:", currentName);
+    const newName = await askRename_('file', currentName, (pendingShareResolved && pendingShareResolved.item && pendingShareResolved.item.format) ? '.' + pendingShareResolved.item.format : '');
     if (newName === null) return;
     const trimmed = newName.trim();
     if (!trimmed) return showToast("Nama tidak boleh kosong.", true);
@@ -5398,9 +5514,11 @@ async function sharedRenameStandaloneFile(fileId, currentName, shareId, viewerUi
         showToast("Nama berhasil diubah.", false);
         const titleEl = document.querySelector('#shared-body h2');
         if (titleEl) {
+            // pakai setNameExt_ supaya format (.mp4 dll) tetap terpisah dari nama setelah rename
             const dotIdx = titleEl.innerText.lastIndexOf('.');
-            const ext = dotIdx !== -1 ? titleEl.innerText.substring(dotIdx) : '';
-            titleEl.innerText = trimmed + ext;
+            const ext = (pendingShareResolved && pendingShareResolved.item && pendingShareResolved.item.format)
+                || (dotIdx !== -1 ? titleEl.innerText.substring(dotIdx + 1).trim() : '');
+            setNameExt_(titleEl, trimmed, ext);
         }
         if (pendingShareResolved && pendingShareResolved.item) pendingShareResolved.item.name = trimmed;
     } else {
@@ -5663,7 +5781,7 @@ async function renderSharedFolderBody(res, shareId, viewerUid, subPath) {
             <input type="checkbox" class="file-checkbox" ${isSelected ? 'checked' : ''} onchange="toggleSharedSelect(event,'${f.id}', this)">
             <button class="icon-btn file-menu-btn" onclick="openSharedFileMenu(event, '${f.id}')"><span class="material-symbols-rounded" style="font-size:20px;">more_vert</span></button>
             <div class="file-thumbnail" id="shared-thumb-${f.id}"><span class="material-symbols-rounded" style="font-size:42px;">${getFileIcon(f.format)}</span></div>
-            <div class="file-info-area"><span class="file-title-text" title="${escapeHtml(displayFilename)}">${escapeHtml(displayFilename)}</span><span class="file-sub">${formatBytes(f.size)}</span></div>
+            <div class="file-info-area"><span class="file-title-text" title="${escapeHtml(displayFilename)}">${nameExtHTML_(f.name, ext)}</span><span class="file-sub">${formatBytes(f.size)}</span></div>
         `;
         attachLongPressHandlers(card, () => {
             suppressNextClick = true; sharedIsSelecting = true;
@@ -5744,8 +5862,7 @@ function openSharedFileMenu(e, fileId) {
     if (!item) return;
     sharedMenuTargetFile = item;
     let displayName = item.name + (item.format ? '.' + item.format : '');
-    document.getElementById('opt-file-title').innerText = displayName;
-    document.getElementById('opt-file-title').title = displayName;
+    setNameExt_(document.getElementById('opt-file-title'), item.name, item.format);
     // FIX: item DI DALAM folder yang dibagikan dengan akses Edit -- viewer
     // boleh ganti nama & hapus (ke sampah pemilik), sama seperti pemilik.
     // Kalau perannya cuma Lihat, menu tetap terbatas ke info & download.
@@ -5784,7 +5901,7 @@ async function sharedRenameFileFromMenu() {
     closeFileOptions();
     if (!sharedMenuTargetFile) return;
     const item = sharedMenuTargetFile;
-    const newName = prompt("Nama baru untuk berkas ini:", item.name);
+    const newName = await askRename_('file', item.name, item.format ? '.' + item.format : '');
     if (newName === null) return;
     const trimmed = newName.trim();
     if (!trimmed) return showToast("Nama tidak boleh kosong.", true);
@@ -5832,12 +5949,13 @@ function openSharedFileInfoFromMenu() {
     const item = sharedMenuTargetFile;
     let displayName = item.name + (item.format ? '.' + item.format : '');
     const ext = (item.format || '').toLowerCase();
-    document.getElementById('info-name').innerText = displayName;
-    document.getElementById('info-name').title = displayName;
+    setNameExt_(document.getElementById('info-name'), item.name, item.format);
     document.getElementById('info-format').innerText = (item.format || 'Tidak diketahui');
     document.getElementById('info-size').innerText = formatBytes(item.size);
     document.getElementById('info-location').innerText = sharedCurrentPath || 'Beranda';
     document.getElementById('info-id').innerText = item.id;
+    { const code = pendingShareCode, vu = sharedViewerUid, ow = (pendingShareResolved && pendingShareResolved.ownerId) || (sharedRootItem && sharedRootItem.ownerId);
+      isiTanggalInfo_(item, () => getSharedFileChunks(item.id, ow, code, vu)); }
     const exifContainer = document.getElementById('info-exif-container');
     exifContainer.innerHTML = '';
     // FIX: metadata kamera (EXIF) sekarang juga berlaku di halaman shared --
@@ -5924,7 +6042,7 @@ async function sharedRenameFolderFromMenu() {
     if (!sharedMenuTargetFolderPath) return;
     const path = sharedMenuTargetFolderPath;
     const oldName = path.split('/').pop();
-    const newName = prompt("Nama baru untuk folder ini:", oldName);
+    const newName = await askRename_('folder', oldName);
     if (newName === null) return;
     const trimmed = newName.trim();
     if (!trimmed) return showToast("Nama tidak boleh kosong.", true);
@@ -6607,8 +6725,7 @@ async function loadPreviewItem(index) {
 
     // Update Teks Judul (1 baris) & Nama Folder
     const titleEl = document.getElementById('preview-filename');
-    titleEl.innerText = displayName;
-    titleEl.title = displayName;
+    setNameExt_(titleEl, item.name, ext);
     titleEl.style.whiteSpace = 'nowrap';
     titleEl.style.overflow = 'hidden';
     titleEl.style.textOverflow = 'ellipsis';
@@ -6762,8 +6879,7 @@ async function loadSharedPreviewItem(index, shareId, viewerUid) {
     if (ext && !displayName.toLowerCase().endsWith('.' + ext)) displayName += '.' + ext;
 
     const titleEl = document.getElementById('preview-filename');
-    titleEl.innerText = displayName;
-    titleEl.title = displayName;
+    setNameExt_(titleEl, item.name, ext);
     titleEl.style.whiteSpace = 'nowrap';
     titleEl.style.overflow = 'hidden';
     titleEl.style.textOverflow = 'ellipsis';
@@ -6892,9 +7008,10 @@ function openRenameFolderModal() {
     document.getElementById('rename-folder-input').value = selectedFolderForAction.split('/').pop();
     document.getElementById('rename-folder-modal').style.display = 'flex';
 }
-function closeRenameFolderModal() { document.getElementById('rename-folder-modal').style.display = 'none'; }
+function closeRenameFolderModal() { if (renameAsk_ && renameAsk_.modalId === 'rename-folder-modal') { finishRenameAsk_(null); return; } document.getElementById('rename-folder-modal').style.display = 'none'; }
 
 async function executeRenameFolder() {
+    if (renameAsk_ && renameAsk_.modalId === 'rename-folder-modal') { finishRenameAsk_(document.getElementById('rename-folder-input').value); return; } // mode halaman shared
     let newName = document.getElementById('rename-folder-input').value.trim();
     if (!newName) return showToast("Nama tidak boleh kosong.", true);
     if (newName.length > 300) return showToast("Nama folder terlalu panjang (maksimal 300 karakter).", true);
