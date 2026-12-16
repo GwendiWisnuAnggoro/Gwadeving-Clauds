@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gwadeving-cloud-v12';
+const CACHE_NAME = 'gwadeving-cloud-v13';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -31,8 +31,13 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  // Hanya GET milik situs ini yang ditangani. Request ke Worker, GAS, Telegram, dll (lintas
+  // origin) dibiarkan langsung ke jaringan supaya error aslinya terlihat dan tidak ada
+  // "Failed to convert value to 'Response'".
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(
-    // Mengutamakan Network, jika gagal ambil dari Cache (Network First)
-    fetch(e.request).catch(() => caches.match(e.request, { ignoreSearch: true }))
+    // Network First; kalau gagal ambil dari Cache; kalau tidak ada juga, error jaringan yang valid
+    fetch(req).catch(async () => (await caches.match(req, { ignoreSearch: true })) || Response.error())
   );
 });
