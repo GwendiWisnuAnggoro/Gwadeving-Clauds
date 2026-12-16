@@ -42,22 +42,42 @@ async function getDirectTelegramUrls(chunksMeta, signal) {
 // ke samping seperti sebelumnya).
 // ==========================================
 (function injectTextTruncationStyles() {
+    // Nama panjang: tampil 1 baris dibatasi lebar kartunya (ada "..."), dan BISA DIGESER
+    // kiri/kanan dengan jari/mouse untuk membaca nama lengkapnya. Tidak pernah melebarkan halaman.
     const css = `
+        html { overflow-x: hidden; max-width: 100%; }
         .file-title-text, .folder-name, .usr-name, .shared-owner-label,
         .shared-item-owner, .ext-label, .folder-meta, .file-sub,
         #view-title, #files-section-title, #folder-section-label,
         #opt-folder-title, #opt-file-title, #info-name,
-        #share-modal-title, #confirm-title {
+        #share-modal-title, #confirm-title, .uq-name,
+        #upload-filename, #preview-filename, .nm-scroll {
             display: block;
             max-width: 100%;
-            overflow: hidden;
+            min-width: 0;
+            overflow-x: auto !important;
+            overflow-y: hidden !important;
             text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: nowrap !important;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+            -webkit-overflow-scrolling: touch;
+            overscroll-behavior-x: contain;
         }
+        .file-title-text::-webkit-scrollbar, .folder-name::-webkit-scrollbar, .usr-name::-webkit-scrollbar,
+        .shared-owner-label::-webkit-scrollbar, .shared-item-owner::-webkit-scrollbar, .ext-label::-webkit-scrollbar,
+        .folder-meta::-webkit-scrollbar, .file-sub::-webkit-scrollbar, #view-title::-webkit-scrollbar,
+        #files-section-title::-webkit-scrollbar, #folder-section-label::-webkit-scrollbar,
+        #opt-folder-title::-webkit-scrollbar, #opt-file-title::-webkit-scrollbar, #info-name::-webkit-scrollbar,
+        #share-modal-title::-webkit-scrollbar, #confirm-title::-webkit-scrollbar, .uq-name::-webkit-scrollbar,
+        #upload-filename::-webkit-scrollbar, #preview-filename::-webkit-scrollbar, .nm-scroll::-webkit-scrollbar { display: none; }
         .folder-info, .file-info-area, .text-wrap, .user-details,
-        .allowed-user-info, .user-details, #share-modal-title {
+        .allowed-user-info, .user-details, #share-modal-title,
+        .account-item, .account-item > div, .shared-owner-banner, .upload-queue-info {
             min-width: 0;
         }
+        #shared-body, #shared-body > * { min-width: 0; max-width: 100%; }
+        #confirm-message, .modal-content p { overflow-wrap: anywhere; }
         #breadcrumb-nav {
             display: flex;
             overflow-x: auto;
@@ -202,7 +222,9 @@ const AKUN_GAS = [
     { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
     { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
 ];
-const STORE_URL = "https://gwadeving-store.gwendikawaitta.workers.dev"; // isi URL Worker, contoh https://gwadeving-store.xxx.workers.dev
+
+const STORE_URL = String("https://gwadeving-store.gwendikawaitta.workers.dev").trim().replace(/\/+$/, ""); // isi URL Worker DI DALAM tanda kutip "", contoh https://gwadeving-store.xxx.workers.dev (garis miring di akhir otomatis dibuang)
+console.info('[Gwadeving] build v17 | STORE_URL =', STORE_URL);
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
 const GAS_API_KEY = "GwadevingProduction";
 // PATCH: dulu cuma 1 spreadsheet (SPREADSHEET_ID). Sekarang jadi ARRAY supaya
@@ -718,7 +740,7 @@ function setActiveAccount(acc) { if (!acc) return; currentUser = acc.user; curre
 function getActiveStoredAccount() { return accountsList.find(a => a.ownerId === activeAccountOwnerId) || accountsList[0] || null; }
 
 async function login(afterLoginCallback) {
-    const u = document.getElementById('username').value.trim();
+    const u = rapikanNama_(document.getElementById('username').value);
     const p = document.getElementById('password').value.trim();
     const btn = document.getElementById('btn-login');
     if (!u || !p) return showToast("Username dan kata sandi wajib diisi.", true);
@@ -754,14 +776,25 @@ async function login(afterLoginCallback) {
     } finally { btn.disabled = false; btn.innerHTML = originalText; }
 }
 
+// ===== Aturan nama akun =====
+// Boleh: huruf apa pun (termasuk aksara/bahasa lain), angka, SPASI, titik, garis bawah, strip.
+// Tidak boleh: karakter spesial seperti @ # $ % & * / \ < > dll. Panjang bebas.
+const NAMA_AKUN_RE_ = /^[\p{L}\p{M}\p{N} _.\-]+$/u;
+function rapikanNama_(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); } // spasi ganda -> satu, buang spasi di tepi
+function cekNamaAkun_(u) {
+    if (!u) return 'Nama wajib diisi.';
+    if (!/[\p{L}\p{N}]/u.test(u)) return 'Nama harus mengandung minimal satu huruf atau angka.';
+    if (!NAMA_AKUN_RE_.test(u)) return 'Nama tidak boleh memakai karakter spesial seperti @ # $ % & * / < > dll. Boleh huruf, angka, spasi, titik, garis bawah, dan strip.';
+    return '';
+}
 async function registerAccount() {
-    const u = document.getElementById('reg-username').value.trim();
+    const u = rapikanNama_(document.getElementById('reg-username').value);
     const p = document.getElementById('reg-password').value.trim();
     const btn = document.getElementById('btn-register');
     if (!u || !p) return showToast("Semua kolom wajib diisi.", true);
     // FIX #5: validasi format di client (server tetap validasi ulang -- ini cuma
     // supaya user langsung dapat feedback tanpa perlu roundtrip ke server dulu).
-    if (!/^[A-Za-z0-9_.\-]{3,24}$/.test(u)) return showToast("Username hanya boleh huruf, angka, titik, garis bawah, atau strip (3-24 karakter).", true);
+    { const errNama = cekNamaAkun_(u); if (errNama) return showToast(errNama, true); }
 
     const originalText = btn.innerHTML;
     btn.disabled = true;
@@ -778,7 +811,7 @@ async function registerAccount() {
 }
 
 async function resetPassword() {
-    const u = document.getElementById('forgot-username').value.trim();
+    const u = rapikanNama_(document.getElementById('forgot-username').value);
     const btn = document.getElementById('btn-forgot');
     if (!u) return showToast("Masukkan username Anda.", true);
     const originalText = btn.innerHTML;
@@ -798,10 +831,10 @@ function openProfileModal() {
         const item = document.createElement('div');
         item.className = `account-item ${isActive ? 'active-acc' : ''}`;
         item.innerHTML = `
-            <div style="display:flex; align-items:center; gap:12px; flex:1;" onclick="switchAccountByName('${jsStr(acc.user)}')">
+            <div style="display:flex; align-items:center; gap:12px; flex:1; min-width:0;" onclick="switchAccountByName('${jsStr(acc.user)}')">
                 <span class="material-symbols-rounded" style="color: ${isActive ? 'var(--primary)' : 'var(--text-muted)'};">account_circle</span>
-                <div>
-                    <div style="font-size:14px; font-weight:700; color:var(--text-primary);">${escapeHtml(acc.user)}</div>
+                <div style="min-width:0; flex:1;">
+                    <div class="nm-scroll" title="${escapeHtml(acc.user)}" style="font-size:14px; font-weight:700; color:var(--text-primary);">${escapeHtml(acc.user)}</div>
                     <div class="account-uid-tag">ID: ${escapeHtml(acc.ownerId)}</div>
                 </div>
             </div>
@@ -864,9 +897,10 @@ async function switchAccount(acc) {
 
 async function updateCredentials() {
     if (!editingTargetAccount) return;
-    const newUsername = document.getElementById('update-username').value.trim();
+    const newUsername = rapikanNama_(document.getElementById('update-username').value);
     const newPassword = document.getElementById('update-password').value.trim();
     if (!newUsername || !newPassword) return showToast("Username dan Password baru wajib diisi", true);
+    { const errNama = cekNamaAkun_(newUsername); if (errNama) return showToast(errNama, true); }
 
     showLoadingOverlay("Menyimpan Kredensial Baru...", false, false);
     const encPass = encryptPassword(newPassword);
@@ -993,6 +1027,7 @@ async function fetchWithRetryRaw(url, { retries = 2, timeoutMs = 60000, onProgre
 }
 
 async function fetchBinaryWithFallback(url, onProgress, signal) {
+    url = String(url).replace(/^(https?:\/\/[^\/]+)\/{2,}/, '$1/'); // jaga-jaga: buang // ganda setelah domain
     // PATCH v10: URL milik Worker sendiri (STORE_URL) sudah mengirim header CORS, jadi diambil
     // LANGSUNG. Dulu semua URL dilempar dulu ke proxy lama (Worker 1/2, corsproxy.io, allorigins)
     // yang sekarang menolak (401/403/CORS) dan membuang waktu + kuota Worker.
@@ -4602,7 +4637,7 @@ async function handleSharedLink(code) {
     updateSharedViewChrome();
 
     document.getElementById('shared-owner-banner').style.display = 'flex';
-    document.getElementById('shared-owner-banner').innerHTML = `<span class="material-symbols-rounded" style="font-size:18px;">person</span> Dibagikan oleh <b>&nbsp;${escapeHtml(res.ownerName)}</b>`;
+    document.getElementById('shared-owner-banner').innerHTML = `<span class="material-symbols-rounded" style="font-size:18px;">person</span> Dibagikan oleh <b class="nm-scroll" style="flex:1; margin-left:4px;">${escapeHtml(res.ownerName)}</b>`;
 
     // FIXED: Menggunakan sharedViewerUid bukan viewerUid
     if (res.itemType === 'file') renderSharedFileBody(res, code, sharedViewerUid);
@@ -5314,7 +5349,7 @@ async function renderSharedFileBody(res, shareId, viewerUid) {
         : '';
     body.innerHTML = `
         <div style="max-width:700px; margin:0 auto; background:#fff; border-radius:var(--radius-lg); padding:24px; box-shadow:var(--shadow-card);">
-            <h2 style="font-size:18px; font-weight:800; margin-bottom:4px; word-break:break-all;">${escapeHtml(displayName)}</h2>
+            <h2 class="nm-scroll" title="${escapeHtml(displayName)}" style="font-size:18px; font-weight:800; margin-bottom:4px;">${escapeHtml(displayName)}</h2>
             <p style="font-size:12.5px; color:var(--text-muted); margin-bottom:18px;">${formatBytes(item.size)}</p>
             <div id="shared-preview-container" style="min-height:280px; background:#0f172a; border-radius:var(--radius-md); display:flex; align-items:center; justify-content:center; overflow:auto;"></div>
             <div style="display:flex; align-items:center; gap:10px;">
@@ -5576,7 +5611,7 @@ async function renderSharedFolderBody(res, shareId, viewerUid, subPath) {
     const body = document.getElementById('shared-body');
     body.innerHTML = `
         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; gap:12px; flex-wrap:wrap;">
-            <h2 style="font-size:20px; font-weight:800;">${escapeHtml(res.item.name)}</h2>
+            <h2 class="nm-scroll" title="${escapeHtml(res.item.name)}" style="font-size:20px; font-weight:800; flex:1 1 180px;">${escapeHtml(res.item.name)}</h2>
             <label id="shared-select-all-container" style="display:none; align-items:center; gap:6px; font-size:12.5px; font-weight:600; cursor:pointer; color:var(--primary);">
                 <input type="checkbox" id="shared-select-all-cb" onchange="toggleSelectAllShared(this)" style="width:16px; height:16px; accent-color:var(--primary);">Pilih Semua
             </label>
