@@ -87,6 +87,15 @@ async function getDirectTelegramUrls(chunksMeta, signal) {
         .nm-ext, .nm-fix { flex: 0 0 auto; white-space: pre; }
         #shared-body, #shared-body > * { min-width: 0; max-width: 100%; }
         #confirm-message, .modal-content p { overflow-wrap: anywhere; }
+        .file-sub-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 3px; min-width: 0; }
+        .file-sub-row .file-sub { margin-top: 0; flex: 0 1 auto; }
+        .file-date { font-size: 11px; color: var(--text-muted); white-space: nowrap; flex: none; margin-left: auto; }
+        .trash-countdown { display: flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 11px; font-weight: 700; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+        .trash-countdown .material-symbols-rounded { font-size: 13px; }
+        .trash-countdown.urgent { color: #dc2626; }
+        .toast-close { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; margin-left: 2px; padding: 0; border: none; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; flex: none; opacity: 0.7; }
+        .toast-close:hover { opacity: 1; background: rgba(0, 0, 0, 0.07); }
+        .toast .toast-close .material-symbols-rounded { font-size: 18px; color: inherit !important; }
         #breadcrumb-nav {
             display: flex;
             overflow-x: auto;
@@ -140,6 +149,12 @@ function showToast(message, isError = false) {
     const toast = document.getElementById('toast-notification');
     const icon = document.getElementById('toast-icon');
     document.getElementById('toast-message').innerText = message;
+    // Tombol X di semua notifikasi (sukses maupun error) untuk menutupnya langsung
+    const closeBtn = document.getElementById('toast-close-btn');
+    if (closeBtn && !closeBtn._wired) {
+        closeBtn._wired = true;
+        closeBtn.onclick = (e) => { e.stopPropagation(); clearTimeout(toastTimeout); toast.classList.remove('show'); };
+    }
 
     if (isError) { toast.classList.add('error'); toast.classList.remove('success'); icon.innerText = 'error'; }
     else { toast.classList.remove('error'); toast.classList.add('success'); icon.innerText = 'check_circle'; }
@@ -155,7 +170,7 @@ function showToast(message, isError = false) {
             copyBtn.type = 'button';
             copyBtn.innerText = 'Copy';
             copyBtn.style.cssText = 'margin-left:10px;padding:4px 10px;font-size:12px;line-height:1.2;border:1px solid currentColor;border-radius:6px;background:transparent;color:inherit;cursor:pointer;flex-shrink:0;opacity:0.9;';
-            toast.appendChild(copyBtn);
+            toast.insertBefore(copyBtn, document.getElementById('toast-close-btn')); // Copy di kiri, X tetap paling kanan
         }
         copyBtn.style.display = 'inline-block';
         copyBtn.innerText = 'Copy';
@@ -233,7 +248,7 @@ const AKUN_GAS = [
 ];
 
 const STORE_URL = String("https://gwadeving-store.gwendikawaitta.workers.dev").trim().replace(/\/+$/, ""); // isi URL Worker DI DALAM tanda kutip "", contoh https://gwadeving-store.xxx.workers.dev (garis miring di akhir otomatis dibuang)
-console.info('[Gwadeving] build v20 | STORE_URL =', STORE_URL);
+console.info('[Gwadeving] build v25 | STORE_URL =', STORE_URL);
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
 const GAS_API_KEY = "GwadevingProduction";
 // PATCH: dulu cuma 1 spreadsheet (SPREADSHEET_ID). Sekarang jadi ARRAY supaya
@@ -309,6 +324,7 @@ let sharedUploadViewerUid = '';
 
 // Shared public-view state
 let pendingShareCode = null;
+let sharedDeepParams_ = { d: '', p: '', f: '' }; // target khusus di bawah root share (dari link folder/file)
 let pendingShareResolved = null;
 let sharedViewerUid = '';
 let sharedIsOwnerView = false;
@@ -624,10 +640,21 @@ async function waitForConnection_(shouldAbort, maxWaitMs = 20 * 60 * 1000) {
 
 document.addEventListener('DOMContentLoaded', async () => {
     loadAccountsFromStorage();
+    startTimeWatchers_();
 
     const urlParams = new URLSearchParams(window.location.search);
     const shareCode = urlParams.get('share');
-    if (shareCode) { await handleSharedLink(shareCode); return; }
+    if (shareCode) {
+        // Link khusus folder/file di dalam share: ?share=KODE&d=ID_FOLDER (atau &p=PATH) &f=ID_FILE
+        const okId = /^[A-Za-z0-9_\-]+$/;
+        const d = urlParams.get('d') || '', f = urlParams.get('f') || '', pth = urlParams.get('p') || '';
+        sharedDeepParams_ = {
+            d: (okId.test(d) && d.length <= 40) ? d : '',
+            f: (okId.test(f) && f.length <= 80) ? f : '',
+            p: pth.length <= 1000 ? pth : ''
+        };
+        await handleSharedLink(shareCode); return;
+    }
 
     await bootNormalApp();
 });
@@ -1619,7 +1646,7 @@ function buildStateArrayFromRaw(raw, ownerId) {
     for (const row of raw.folderRows) { 
         if (String(row[1]) === String(ownerId)) { 
             const sInfo = getEffectiveShare(row[0], null, false);
-            folderMap.set(row[0], { path: row[0], owner: row[1], id: row[3] || '', shareInfo: sInfo }); 
+            folderMap.set(row[0], { path: row[0], owner: row[1], id: row[3] || '', created: row[2] || '', shareInfo: sInfo }); 
         } 
     }
     
@@ -1777,7 +1804,7 @@ function isInsideTrashedFolder(path, trashedFolderPaths) {
 let autoPurgeBusy = false;
 const autoPurgeCheckedOwners = new Set();
 function getExpiredTrashCount_() {
-    const now = Date.now();
+    const now = serverNow_();
     return ((stateArray && stateArray.trash) || []).filter(t => { const ms = Date.parse(t.expire); return !isNaN(ms) && ms <= now; }).length;
 }
 async function autoPurgeExpiredTrash_(force) {
@@ -2182,6 +2209,123 @@ function goToFileAndHighlight(fileId) {
     switchTab('files');
 }
 
+// ===== Baris "ukuran ........ tanggal" di kartu FILE (folder tidak) =====
+// ===== WAKTU: acuan SERVER + zona waktu perangkat dipantau berkala =====
+// - Waktu ditampilkan di zona waktu perangkat SAAT INI (semua negara/zona IANA, termasuk offset
+//   :30 / :45 dan jam musim panas). Kalau pengguna pindah zona, tampilan ikut berubah otomatis.
+// - Hitungan (countdown sampah, penanda waktu unggah) memakai jam SERVER, jadi tetap benar walau
+//   jam di perangkat salah / diubah. Jam server diambil dari header "Date" hosting situs ini.
+let serverOffsetMs_ = (() => { try { return Number(localStorage.getItem('gwadeving_srv_off')) || 0; } catch (e) { return 0; } })();
+let serverSyncAt_ = 0;
+function serverNow_() { return Date.now() + serverOffsetMs_; }
+function userTimeZone_() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { return 'UTC'; }
+}
+let currentTz_ = userTimeZone_();
+async function syncServerTime_(force) {
+    if (!force && Date.now() - serverSyncAt_ < 30000) return; // jangan terlalu sering
+    serverSyncAt_ = Date.now();
+    let best = null;
+    for (let i = 0; i < 3; i++) {
+        try {
+            const t0 = Date.now();
+            const res = await fetch(location.pathname + '?_t=' + t0 + '_' + i, { method: 'HEAD', cache: 'no-store' });
+            const t1 = Date.now();
+            const dh = res.headers.get('Date');
+            const sMs = dh ? Date.parse(dh) : NaN;
+            if (isNaN(sMs)) continue;
+            const rtt = t1 - t0;
+            // header Date resolusi 1 detik (dibulatkan ke bawah) -> +500 ms; dibuat di tengah perjalanan request
+            const off = (sMs + 500) - (t0 + t1) / 2;
+            if (!best || rtt < best.rtt) best = { rtt, off };
+        } catch (e) { break; }
+    }
+    if (!best) return; // offline / header tidak ada: pakai nilai terakhir
+    let off = Math.round(best.off);
+    if (Math.abs(off) < 2000) off = 0; // selisih kecil = jam perangkat sudah akurat
+    if (off !== serverOffsetMs_) {
+        serverOffsetMs_ = off;
+        try { localStorage.setItem('gwadeving_srv_off', String(off)); } catch (e) {}
+        refreshTimeLabels_();
+    }
+}
+function tzLabel_() {
+    try { return new Intl.DateTimeFormat('id-ID', { timeZone: currentTz_, timeZoneName: 'short' }).formatToParts(new Date()).find(p => p.type === 'timeZoneName').value; }
+    catch (e) { return currentTz_; }
+}
+function setTs_(el, ms, fallbackText, fmt) {
+    if (!el) return;
+    if (ms) { el.dataset.ts = String(ms); el.dataset.tsfmt = fmt || 'long'; el.textContent = (fmt === 'short') ? tglPendek_(ms) : tglIndo_(ms); }
+    else { delete el.dataset.ts; delete el.dataset.tsfmt; el.textContent = fallbackText || '-'; }
+}
+function trashTitle_(t) { return 'Dihapus permanen otomatis pada ' + tglIndo_(t) + '. Sebelum itu masih bisa dipulihkan.'; }
+// Format ulang SEMUA label waktu yang sedang tampil (dipanggil saat zona waktu / jam server berubah).
+function refreshTimeLabels_() {
+    document.querySelectorAll('[data-ts]').forEach(el => {
+        const ms = Number(el.dataset.ts); if (!ms) return;
+        el.textContent = el.dataset.tsfmt === 'short' ? tglPendek_(ms) : tglIndo_(ms);
+        if (el.classList.contains('file-date')) el.title = 'Diunggah ' + tglIndo_(ms);
+    });
+    document.querySelectorAll('.trash-countdown[data-exp]').forEach(el => { const t = Date.parse(el.dataset.exp); if (t) el.title = trashTitle_(t); });
+}
+function checkTimeZone_(silent) {
+    const tz = userTimeZone_();
+    if (tz === currentTz_) return;
+    currentTz_ = tz;
+    refreshTimeLabels_();
+    if (!silent) showToast('Zona waktu berubah: ' + tz.replace(/_/g, ' ') + ' (' + tzLabel_() + '). Semua waktu diperbarui.', false);
+}
+let clockLastWall_ = 0, clockLastPerf_ = 0;
+function startTimeWatchers_() {
+    syncServerTime_(true);
+    setInterval(() => syncServerTime_(false), 10 * 60 * 1000);          // sinkron jam server tiap 10 menit
+    setInterval(() => checkTimeZone_(false), 15000);                    // cek zona waktu tiap 15 detik
+    setInterval(() => {                                                  // deteksi jam perangkat diubah/melompat
+        const wall = Date.now(), perf = performance.now();
+        if (clockLastWall_ && Math.abs((wall - clockLastWall_) - (perf - clockLastPerf_)) > 3000) { checkTimeZone_(false); syncServerTime_(false); }
+        clockLastWall_ = wall; clockLastPerf_ = perf;
+    }, 2000);
+    const again = () => { checkTimeZone_(false); syncServerTime_(false); };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) again(); });
+    window.addEventListener('online', again);
+    window.addEventListener('focus', again);
+}
+function tglPendek_(ms) {
+    const opt = { day: 'numeric', month: 'short', year: 'numeric' };
+    try { return new Date(ms).toLocaleDateString('id-ID', Object.assign({ timeZone: currentTz_ }, opt)); }
+    catch (e) { return new Date(ms).toLocaleDateString('id-ID', opt); }
+}
+function fileSubRowHTML_(subText, fileId, showDate = true) {
+    const ms = showDate ? tglUnggahDariId_(fileId) : 0;
+    const dateHTML = ms ? `<span class="file-date" data-ts="${ms}" data-tsfmt="short" title="Diunggah ${escapeHtml(tglIndo_(ms))}">${escapeHtml(tglPendek_(ms))}</span>` : '';
+    return `<div class="file-sub-row"><span class="file-sub">${subText}</span>${dateHTML}</div>`;
+}
+
+// ===== Countdown 30 hari untuk item di Sampah =====
+function sisaSampahTeks_(exp) {
+    const t = Date.parse(exp); if (!t) return null;
+    const ms = t - serverNow_();
+    if (ms <= 0) return { text: 'Segera dihapus permanen', urgent: true, done: true };
+    const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5), m = Math.floor(ms % 36e5 / 6e4), sc = Math.floor(ms % 6e4 / 1e3);
+    const two = n => String(n).padStart(2, '0');
+    return { text: 'Sisa ' + (d > 0 ? d + ' hari ' : '') + two(h) + ':' + two(m) + ':' + two(sc), urgent: ms < 3 * 864e5, done: false };
+}
+function tickTrashCountdown_() {
+    if (currentTab !== 'trash') return;
+    const els = document.querySelectorAll('.trash-countdown[data-exp]');
+    if (!els.length) return;
+    let anyDone = false;
+    els.forEach(el => {
+        const r = sisaSampahTeks_(el.dataset.exp); if (!r) return;
+        const tx = el.querySelector('.tc-text'); if (tx) tx.textContent = r.text;
+        el.classList.toggle('urgent', r.urgent);
+        if (r.done) anyDone = true;
+    });
+    // waktu habis saat tab Sampah terbuka -> minta server menghapus permanen (maks 1x/menit)
+    if (anyDone && Date.now() - autoPurgeLastTick_ > 60000) { autoPurgeLastTick_ = Date.now(); autoPurgeExpiredTrash_(true); }
+}
+setInterval(tickTrashCountdown_, 1000);
+
 function buildFileCard_(f) {
     const isSelected = selectedFileIds.has(f.id);
     const card = document.createElement('div');
@@ -2215,6 +2359,12 @@ function buildFileCard_(f) {
     }
     
     let subText = ext === 'sys_folder' ? 'Folder (Sampah)' : formatBytes(f.size);
+    let trashCdHTML = '';
+    const expRaw = (currentTab === 'trash') ? (f.expire || f.expireAt) : '';
+    if (expRaw) {
+        const cd = sisaSampahTeks_(expRaw);
+        if (cd) trashCdHTML = `<div class="trash-countdown${cd.urgent ? ' urgent' : ''}" data-exp="${escapeHtml(String(expRaw))}" title="Dihapus permanen otomatis pada ${escapeHtml(tglIndo_(Date.parse(expRaw)))}. Sebelum itu masih bisa dipulihkan."><span class="material-symbols-rounded">hourglass_bottom</span><span class="tc-text">${cd.text}</span></div>`;
+    }
 
     // FIX #5: nama file berasal dari input pengguna (bisa diisi siapa saja lewat
     // upload/rename/share), jadi WAJIB di-escape sebelum ditaruh di innerHTML,
@@ -2226,7 +2376,8 @@ function buildFileCard_(f) {
         <div class="file-thumbnail" id="thumb-${f.id}"><span class="material-symbols-rounded" style="font-size:42px; ${ext === 'sys_folder' ? 'color: var(--primary);' : ''}">${initialIcon}</span></div>
         <div class="file-info-area">
             <span class="file-title-text" title="${safeFilename}">${nameExtHTML_(f.name, ext)}</span>
-            <span class="file-sub">${subText}</span>
+            ${fileSubRowHTML_(subText, f.id, ext !== 'sys_folder')}
+            ${trashCdHTML}
             ${publicBadgeHTML}
         </div>
     `;
@@ -2550,10 +2701,12 @@ function openFolderOptions(e, path) {
     const container = document.getElementById('folder-opt-container');
     container.innerHTML = `
         <div class="action-menu-item" onclick="openShareModal('folder')"><span class="material-symbols-rounded">share</span> Bagikan Folder</div>
+        ${(() => { const fo = stateArray.folders.find(x => x.path === path); return ownerShareActive_(fo && fo.shareInfo) ? COPY_LINK_ITEM_HTML_('ownerCopyFolderLink()') : ''; })()}
         <div class="action-menu-item" onclick="openRenameFolderModal()"><span class="material-symbols-rounded">edit</span> Ganti Nama Folder</div>
         <div class="action-menu-item" onclick="downloadFolderAsZipOwner()"><span class="material-symbols-rounded">folder_zip</span> Download sebagai ZIP</div>
         <div class="action-menu-item" onclick="openMoveModal('folder')"><span class="material-symbols-rounded">drive_file_move</span> Pindahkan Folder</div>
         <div class="action-menu-item" onclick="copyFolderToClipboard()"><span class="material-symbols-rounded">content_copy</span> Salin Items</div>
+        <div class="action-menu-item" onclick="openFolderInfoModal()"><span class="material-symbols-rounded">info</span> Informasi</div>
         <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 6px 0;">
         <div class="action-menu-item danger" onclick="confirmDeleteFolder()"><span class="material-symbols-rounded">delete</span> Hapus Folder</div>
     `;
@@ -2621,6 +2774,7 @@ function openFileMenu(e, fileId) {
     if (currentTab !== 'trash') {
         html += `
             <div class="action-menu-item" onclick="openShareModal('file')"><span class="material-symbols-rounded">share</span> Bagikan</div>
+            ${ownerShareActive_(selectedFileForAction.shareInfo) ? COPY_LINK_ITEM_HTML_('ownerCopyFileLink()') : ''}
             <div class="action-menu-item" onclick="openRenameModal()"><span class="material-symbols-rounded">edit</span> Ganti Nama</div>
             <div class="action-menu-item" onclick="openFileInfoModal()"><span class="material-symbols-rounded">info</span> Detail Berkas</div>
             <div class="action-menu-item" onclick="downloadSelectedFile()"><span class="material-symbols-rounded">download</span> Download Berkas</div>
@@ -2644,23 +2798,24 @@ function openFileMenu(e, fileId) {
 function closeFileOptions() { document.getElementById('file-options-modal').style.display = 'none'; }
 
 // ===== Tanggal di Detail Informasi file (menu titik tiga) =====
-// "Diunggah"  : dari chunk pertama (up), atau dari ID file FILE_<waktu>_x untuk file lama.
-// "Tanggal file dibuat": tanggal file di perangkat saat diunggah (browser hanya memberi
-//   tanggal terakhir-diubah, yang untuk file baru biasanya sama dengan tanggal dibuat).
+// "Diunggah" (lengkap dengan jam): dari ID file FILE_<waktu>_x; untuk file tanpa waktu di ID
+// (mis. hasil salin) dibaca dari chunk pertama (properti "up") bila ada.
 const fileMetaCache_ = {};
 function tglIndo_(ms) {
-    try { return new Date(ms).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
-    catch (e) { return new Date(ms).toString(); }
+    const opt = { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' };
+    try { return new Date(ms).toLocaleString('id-ID', Object.assign({ timeZone: currentTz_ }, opt)); }
+    catch (e) { try { return new Date(ms).toLocaleString('id-ID', opt); } catch (e2) { return new Date(ms).toString(); } }
 }
 function tglUnggahDariId_(id) { const m = /^FILE_(\d{12,14})_/.exec(String(id || '')); return m ? Number(m[1]) : 0; }
 async function isiTanggalInfo_(item, fetchChunks) {
-    const upEl = document.getElementById('info-uploaded'), crEl = document.getElementById('info-created');
-    if (!upEl || !crEl || !item) return;
+    const upEl = document.getElementById('info-uploaded');
+    if (!upEl || !item) return;
+    const lbl = document.getElementById('info-uploaded-label'); if (lbl) lbl.innerText = 'Diunggah:';
     const idMs = tglUnggahDariId_(item.id);
+    if (idMs) { setTs_(upEl, idMs); return; }
     let meta = fileMetaCache_[item.id];
-    upEl.innerText = meta ? (meta.up ? tglIndo_(meta.up) : 'Tidak tercatat') : (idMs ? tglIndo_(idMs) : 'Memuat...');
-    crEl.innerText = meta ? (meta.mod ? tglIndo_(meta.mod) : 'Tidak tercatat') : 'Memuat...';
-    if (meta) return;
+    if (meta) { setTs_(upEl, meta.up || 0, 'Tidak tercatat'); return; }
+    setTs_(upEl, 0, 'Memuat...');
     try {
         const res = await fetchChunks();
         if (!res || !res.success || !res.data) throw new Error('chunk tidak ada');
@@ -2668,14 +2823,52 @@ async function isiTanggalInfo_(item, fetchChunks) {
         if (typeof chunks === 'string') chunks = JSON.parse(chunks);
         if (!Array.isArray(chunks) || !chunks.length) throw new Error('chunk kosong');
         const c1 = chunks.find(c => c && c.part === 1) || chunks[0];
-        meta = { up: Number(c1.up) || idMs || 0, mod: Number(c1.mod) || 0 };
+        meta = { up: Number(c1.up) || 0 };
         fileMetaCache_[item.id] = meta;
-    } catch (e) { meta = { up: idMs || 0, mod: 0 }; }
-    // modal sudah berpindah ke file lain / ditutup -> jangan timpa
+    } catch (e) { meta = { up: 0 }; }
     const idNow = document.getElementById('info-id');
-    if (!idNow || idNow.innerText !== String(item.id)) return;
-    upEl.innerText = meta.up ? tglIndo_(meta.up) : 'Tidak tercatat';
-    crEl.innerText = meta.mod ? tglIndo_(meta.mod) : 'Tidak tercatat';
+    if (!idNow || idNow.innerText !== String(item.id)) return; // modal sudah pindah ke file lain / ditutup
+    setTs_(upEl, meta.up || 0, 'Tidak tercatat');
+}
+
+// Informasi folder (titik tiga folder): memakai modal info yang sama dengan file.
+function openFolderInfoModal() {
+    closeFolderOptions();
+    const path = selectedFolderForAction; if (!path) return;
+    const fo = (stateArray.folders || []).find(x => x.path === path) || {};
+    setNameExt_(document.getElementById('info-name'), path.split('/').pop(), '');
+    document.getElementById('info-format').innerText = 'Folder';
+    const files = (stateArray.active || []).filter(f => f.folder && (String(f.folder) === path || String(f.folder).startsWith(path + '/')));
+    const subs = (stateArray.folders || []).filter(x => x.path !== path && x.path.startsWith(path + '/'));
+    const total = files.reduce((a, f) => a + (Number(f.size) || 0), 0);
+    document.getElementById('info-size').innerText = `${files.length} file • ${subs.length} folder • ${formatBytes(total)}`;
+    const lbl = document.getElementById('info-uploaded-label'); if (lbl) lbl.innerText = 'Dibuat:';
+    const ms = Date.parse(fo.created);
+    setTs_(document.getElementById('info-uploaded'), ms, 'Tidak tercatat');
+    const parent = path.indexOf('/') !== -1 ? path.substring(0, path.lastIndexOf('/')) : '';
+    document.getElementById('info-location').innerText = parent || 'Beranda';
+    document.getElementById('info-id').innerText = fo.id || '-';
+    document.getElementById('info-exif-container').innerHTML = '';
+    document.getElementById('file-info-modal').style.display = 'flex';
+}
+// Informasi folder di halaman shared (tanggal dibuat dibaca dari data folder pemiliknya).
+async function openSharedFolderInfoFromMenu() {
+    closeFileOptions();
+    const path = sharedMenuTargetFolderPath; if (!path) return;
+    const ownerId = String((pendingShareResolved && pendingShareResolved.ownerId) || (sharedRootItem && sharedRootItem.ownerId) || '').trim();
+    let raw = null; try { raw = await fetchRawSheets(); } catch (e) {}
+    const row = raw && raw.folderRows ? raw.folderRows.find(r => String(r[0] || '').trim() === path && String(r[1] || '').trim() === ownerId) : null;
+    setNameExt_(document.getElementById('info-name'), path.split('/').pop(), '');
+    document.getElementById('info-format').innerText = 'Folder';
+    document.getElementById('info-size').innerText = '-';
+    const lbl = document.getElementById('info-uploaded-label'); if (lbl) lbl.innerText = 'Dibuat:';
+    const ms = row ? Date.parse(row[2]) : 0;
+    setTs_(document.getElementById('info-uploaded'), ms, 'Tidak tercatat');
+    const parent = path.indexOf('/') !== -1 ? path.substring(0, path.lastIndexOf('/')) : '';
+    document.getElementById('info-location').innerText = parent || 'Beranda';
+    document.getElementById('info-id').innerText = (row && row[3]) ? String(row[3]) : '-';
+    document.getElementById('info-exif-container').innerHTML = '';
+    document.getElementById('file-info-modal').style.display = 'flex';
 }
 
 function openFileInfoModal() {
@@ -2694,7 +2887,7 @@ function openFileInfoModal() {
 
     const exifContainer = document.getElementById('info-exif-container');
     exifContainer.innerHTML = '';
-    if (['jpg', 'jpeg', 'png', 'webp', 'tiff', 'cr2', 'nef', 'arw', 'dng', 'raw', 'rw2', 'orf', 'pef', 'srw'].includes(ext)) {
+    if (['jpg', 'jpeg', 'png', 'webp', 'tiff', 'tif', 'heic', 'heif', 'avif', 'cr2', 'nef', 'arw', 'dng', 'raw', 'rw2', 'orf', 'pef', 'srw'].includes(ext)) {
         const cachedUrl = fileUrlCache['full_' + selectedFileForAction.id];
         if (cachedUrl) parseAndShowExif(cachedUrl, exifContainer); else loadExifForCurrentFile();
     }
@@ -2910,6 +3103,42 @@ function scanForEmbeddedJpegs(buf) {
 }
 
 
+// ===== GPS / lokasi pengambilan foto =====
+function hasGps_(o) {
+    if (!o) return false;
+    const la = Number(o.latitude), ln = Number(o.longitude);
+    if (!Number.isFinite(la) || !Number.isFinite(ln)) return false;
+    if (Math.abs(la) > 90 || Math.abs(ln) > 180) return false;
+    return !(la === 0 && ln === 0); // 0,0 = nilai kosong bawaan sebagian kamera
+}
+function toDMS_(val, pos, neg) {
+    const a = Math.abs(val), d = Math.floor(a), mf = (a - d) * 60, m = Math.floor(mf), sc = ((mf - m) * 60).toFixed(2);
+    return `${d}°${m}'${sc}" ${val >= 0 ? pos : neg}`;
+}
+function gpsBlockHTML_(o) {
+    const lat = Number(o.latitude), lng = Number(o.longitude);
+    const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
+    const row = (label, val) => `<div style="margin-bottom:3px;">${label}: <b>${val}</b></div>`;
+    let extra = '';
+    const alt = Number(o.GPSAltitude);
+    if (Number.isFinite(alt)) {
+        const below = o.GPSAltitudeRef === 1 || /below/i.test(String(o.GPSAltitudeRef || ''));
+        extra += row('Ketinggian', `${(below ? -alt : alt).toFixed(1)} m`);
+    }
+    const dir = Number(o.GPSImgDirection);
+    if (Number.isFinite(dir)) extra += row('Arah kamera', `${dir.toFixed(0)}°`);
+    return `<div style="display:flex; align-items:flex-start; gap:8px; margin:12px 0 8px; padding:12px; background:var(--bg-surface, rgba(0,0,0,0.03)); border:1px solid var(--border-color); border-radius:12px;">
+        <span class="material-symbols-rounded" style="font-size:22px; color:var(--primary); flex:none;">location_on</span>
+        <div style="min-width:0; flex:1;">
+            <div style="font-weight:800; color:var(--text-primary); margin-bottom:6px;">GPS</div>
+            ${row('Latitude', lat.toFixed(6))}
+            ${row('Longitude', lng.toFixed(6))}
+            <div style="font-size:12px; color:var(--text-muted); margin-bottom:6px; overflow-wrap:anywhere;">${toDMS_(lat, 'N', 'S')} &nbsp; ${toDMS_(lng, 'E', 'W')}</div>
+            ${extra}
+            <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:6px; margin-top:6px; padding:8px 12px; border-radius:10px; background:var(--primary); color:#fff; font-weight:700; font-size:13px; text-decoration:none;"><span class="material-symbols-rounded" style="font-size:18px;">map</span> Buka di Google Maps</a>
+        </div>
+    </div>`;
+}
 async function parseAndShowExif(urlOrBlob, container) {
     const exifrReady = await ensureExifrLoaded();
     if (!exifrReady || !window.exifr) { container.innerHTML = `<div style="margin-top:12px; font-size:12px; color:var(--text-muted);">Library EXIFR gagal dimuat (cek koneksi internet), coba buka lagi.</div>`; return; }
@@ -2917,8 +3146,15 @@ async function parseAndShowExif(urlOrBlob, container) {
         // chunked:false: paksa baca seluruh file. Untuk RAW (CR2/NEF/dll) tag-tag
         // EXIF kadang berada di luar jangkauan tebakan chunk default exifr,
         // yang sebelumnya bisa bikin metadata tampak "tidak ada" padahal ada.
-        const output = await exifr.parse(urlOrBlob, { tiff: true, exif: true, gps: true, xmp: true, iptc: true, chunked: false });
-        if (output && (output.Make || output.Model || output.ISO || output.ExposureTime || output.FNumber || output.FocalLength || (output.latitude && output.longitude))) {
+        let output = await exifr.parse(urlOrBlob, { tiff: true, exif: true, gps: true, xmp: true, iptc: true, chunked: false });
+        if (!hasGps_(output)) {
+            // jaring pengaman: baca khusus tag GPS (menangkap GPS di XMP/HEIC yang terlewat parse umum)
+            try {
+                const g = await exifr.gps(urlOrBlob);
+                if (g && Number.isFinite(Number(g.latitude)) && Number.isFinite(Number(g.longitude))) output = Object.assign({}, output || {}, { latitude: g.latitude, longitude: g.longitude });
+            } catch (e) {}
+        }
+        if (output && (output.Make || output.Model || output.ISO || output.ExposureTime || output.FNumber || output.FocalLength || hasGps_(output))) {
             let html = `<div style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border-color); font-size:13.5px;"><strong style="color:var(--text-primary); display:block; margin-bottom:10px;">Metadata Fotografi:</strong>`;
             if (output.Make || output.Model) {
                 const brand = output.Make || ''; const model = output.Model || '';
@@ -2929,7 +3165,7 @@ async function parseAndShowExif(urlOrBlob, container) {
             if (output.ExposureTime) { const shutter = output.ExposureTime < 1 ? `1/${Math.round(1 / output.ExposureTime)}s` : `${output.ExposureTime}s`; html += `<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><span class="material-symbols-rounded" style="font-size:20px; color:var(--primary);">shutter_speed</span><span>Shutter: <b>${shutter}</b></span></div>`; }
             if (output.FNumber) html += `<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><span class="material-symbols-rounded" style="font-size:20px; color:var(--primary);">camera</span><span>Aperture: <b>f/${output.FNumber}</b></span></div>`;
             if (output.FocalLength) html += `<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><span class="material-symbols-rounded" style="font-size:20px; color:var(--primary);">straighten</span><span>Focal Length: <b>${output.FocalLength}mm</b></span></div>`;
-            if (output.latitude && output.longitude) { const mapsUrl = `https://www.google.com/maps?q=${output.latitude},${output.longitude}`; html += `<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><span class="material-symbols-rounded" style="font-size:20px; color:var(--primary);">location_on</span><span>Lokasi: <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" style="color:var(--primary); font-weight:700;">Buka di Maps</a></span></div>`; }
+            if (hasGps_(output)) html += gpsBlockHTML_(output);
             html += `</div>`;
             container.innerHTML = html;
         } else { container.innerHTML = `<div style="margin-top:12px; font-size:12px; color:var(--text-muted);">Tidak ada metadata kamera pada file ini.</div>`; }
@@ -3120,7 +3356,7 @@ function confirmDeleteIndividualFile() {
             
             try {
                 const fileToMove = stateArray.active.splice(idx, 1)[0];
-                fileToMove.expireAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+                fileToMove.expireAt = new Date(serverNow_() + 30 * 24 * 60 * 60 * 1000).toISOString();
                 stateArray.trash.push(fileToMove);
                 
                 // Tunggu request API selesai
@@ -3926,7 +4162,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
     const customName = item.customName.trim() || fileInput.name.split('.')[0];
     const format = item.ext.toLowerCase();
     const folderTarget = sharedUploadActive ? sharedCurrentPath : ((currentTab === 'home') ? currentPath : '');
-    const uniqueId = 'FILE_' + Date.now() + '_' + item.qid;
+    const uniqueId = 'FILE_' + serverNow_() + '_' + item.qid;
     item.uploadFileId = uniqueId;
     const prefix = totalFiles > 1 ? `[${currentIdx}/${totalFiles}] ` : '';
     let itemCancelled = false; // FIX: dulu 1 chunk gagal total (semua worker dicoba & tetap gagal)
@@ -4163,13 +4399,11 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
     if (itemCancelled) return false;
     if (item.cancelRequested) return false;
 
-    // Tanggal unggah & tanggal file dibuat (menurut perangkat) disimpan di chunk pertama.
+    // Tanggal unggah disimpan di chunk pertama.
     // Properti tambahan ini diabaikan kode lain yang hanya membaca part/telegramFileId,
     // jadi tidak perlu mengubah GAS / skema database.
     if (uploadedChunks.length) {
-        uploadedChunks[0].up = Date.now();
-        const lm = Number(fileInput && fileInput.lastModified);
-        if (lm > 0) uploadedChunks[0].mod = lm;
+        uploadedChunks[0].up = serverNow_();
     }
     item.metaAttempted = true;
     setStatusText(`${prefix}Menyimpan metadata...`);
@@ -4259,6 +4493,22 @@ function closeCreateFolderModal() { document.getElementById('folder-modal').styl
 // ==========================================
 // SHARING SYSTEM
 // ==========================================
+// Snapshot pengaturan yang tersimpan. Link ditampilkan selama pengaturan di layar SAMA dengan
+// kondisi tersimpan (mis. item turunan yang sudah publik karena folder induknya) -- tidak perlu
+// menekan Simpan. Link baru disembunyikan kalau pengguna benar-benar mengubah sesuatu.
+function snapshotShareCtx_() {
+    return {
+        privacy: shareCtx.privacy,
+        linkRole: shareCtx.linkRole,
+        users: JSON.stringify((shareCtx.allowedUsers || []).map(u => u.uid + ':' + u.role).sort())
+    };
+}
+function shareUnchanged_() {
+    const o = shareCtx.orig;
+    if (!o) return !shareCtx.isDirty;
+    const cur = snapshotShareCtx_();
+    return cur.privacy === o.privacy && cur.linkRole === o.linkRole && cur.users === o.users;
+}
 async function openShareModal(itemType) {
     closeFileOptions(); closeFolderOptions();
     let targetId = itemType === 'file' ? selectedFileForAction.id : selectedFolderForAction;
@@ -4276,6 +4526,18 @@ async function openShareModal(itemType) {
         try { shareCtx.allowedUsers = JSON.parse(itemObj.shareInfo.allowedUsers || '[]'); } catch(e){}
         shareCtx.allowedUsers = shareCtx.allowedUsers.map(u => ({ uid: u.uid, username: u.username, role: u.role === 'edit' ? 'edit' : 'view' }));
     }
+    // Folder/file di dalam folder yang sudah dibagikan (akses mengikuti induk): tampilkan link khususnya
+    // seperti saat akses dibuka ke publik. Linknya memakai kode folder induk, jadi ikut berubah realtime.
+    shareCtx.inheritedLink = '';
+    if (itemObj && itemObj.shareInfo && itemObj.shareInfo.isInherited && itemObj.shareInfo.shareId && itemObj.shareInfo.privacy !== 'private') {
+        if (itemType === 'folder') shareCtx.inheritedLink = deepLinkFor_(itemObj.shareInfo.shareId, itemObj.id, targetId, '');
+        else {
+            const fp = (itemObj.folder && itemObj.folder !== '#*null*#') ? itemObj.folder : '';
+            const fo = fp ? stateArray.folders.find(x => x.path === fp) : null;
+            shareCtx.inheritedLink = deepLinkFor_(itemObj.shareInfo.shareId, fo && fo.id, fp, itemObj.id);
+        }
+    }
+    shareCtx.orig = snapshotShareCtx_();
 
     let displayName = itemType === 'file' 
         ? (selectedFileForAction.name + (selectedFileForAction.format ? '.' + selectedFileForAction.format : '')) 
@@ -4363,13 +4625,20 @@ function renderShareModalState() {
     renderAllowedUsersList();
 
     const linkBox = document.getElementById('share-link-box');
-    if (shareCtx.shareId && shareCtx.privacy !== 'private' && !shareCtx.isDirty) {
+    const inheritNote = document.getElementById('share-inherit-note');
+    let linkToShow = '', isInheritedLink = false;
+    if (shareCtx.privacy !== 'private' && shareUnchanged_()) {
+        if (shareCtx.shareId) linkToShow = buildShareLink(shareCtx.shareId);
+        else if (shareCtx.inheritedLink) { linkToShow = shareCtx.inheritedLink; isInheritedLink = true; }
+    }
+    if (linkToShow) {
         if (linkBox) linkBox.style.display = 'flex';
         const linkText = document.getElementById('share-link-text');
-        if (linkText) linkText.innerText = buildShareLink(shareCtx.shareId);
-    } else { 
-        if (linkBox) linkBox.style.display = 'none'; 
+        if (linkText) linkText.innerText = linkToShow;
+    } else {
+        if (linkBox) linkBox.style.display = 'none';
     }
+    if (inheritNote) inheritNote.style.display = isInheritedLink ? 'block' : 'none';
 
     const cascadeNote = document.getElementById('share-cascade-note');
     if (cascadeNote) {
@@ -4475,6 +4744,97 @@ function removeUserFromShareList(idx) {
 
 function buildShareLink(shareId) { return `${location.origin}${location.pathname}?share=${shareId}`; }
 
+// ===== Link khusus FOLDER / FILE di dalam folder yang dibagikan =====
+// Memakai kode share folder induk + ID folder (tetap valid walau folder di-rename) atau ID file.
+// Karena kodenya milik induk, siapa yang boleh membukanya OTOMATIS mengikuti pengaturan akses
+// induk secara realtime (publik / orang tertentu / dicabut) -- tidak ada salinan pengaturan.
+function deepLinkFor_(shareId, folderId, folderPath, fileId) {
+    let u = buildShareLink(shareId);
+    if (folderId && /^[A-Za-z0-9_\-]{1,40}$/.test(String(folderId))) u += '&d=' + folderId;
+    else if (folderPath) u += '&p=' + encodeURIComponent(folderPath);
+    if (fileId) u += '&f=' + encodeURIComponent(fileId);
+    return u;
+}
+function copyTextToClipboard_(text, okMsg) {
+    const done = () => showToast(okMsg || 'Link disalin!', false);
+    const fallback = () => {
+        const tmp = document.createElement('textarea');
+        tmp.value = text; tmp.style.position = 'fixed'; tmp.style.opacity = '0';
+        document.body.appendChild(tmp); tmp.select();
+        try { document.execCommand('copy'); done(); } catch (e) { showToast('Gagal menyalin link.', true); }
+        document.body.removeChild(tmp);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(fallback);
+    else fallback();
+}
+function ownerShareActive_(si) { return !!(si && si.shareId && si.privacy && si.privacy !== 'private'); }
+const COPY_LINK_ITEM_HTML_ = (fn) => `<div class="action-menu-item" onclick="${fn}"><span class="material-symbols-rounded">link</span> Salin Link</div>`;
+// Drive sendiri: folder
+function ownerCopyFolderLink() {
+    closeFolderOptions();
+    const path = selectedFolderForAction; if (!path) return;
+    const fo = stateArray.folders.find(x => x.path === path);
+    const si = fo && fo.shareInfo;
+    if (!ownerShareActive_(si)) { showToast('Folder ini belum dibagikan. Pakai "Bagikan Folder" dulu.', true); return; }
+    copyTextToClipboard_(si.isInherited ? deepLinkFor_(si.shareId, fo.id, path, '') : buildShareLink(si.shareId));
+}
+// Drive sendiri: file
+function ownerCopyFileLink() {
+    closeFileOptions();
+    const fi = selectedFileForAction; if (!fi) return;
+    const si = fi.shareInfo;
+    if (!ownerShareActive_(si)) { showToast('File ini belum dibagikan. Pakai "Bagikan" dulu.', true); return; }
+    if (!si.isInherited) { copyTextToClipboard_(buildShareLink(si.shareId)); return; }
+    const folderPath = (fi.folder && fi.folder !== '#*null*#') ? fi.folder : '';
+    const fo = folderPath ? stateArray.folders.find(x => x.path === folderPath) : null;
+    copyTextToClipboard_(deepLinkFor_(si.shareId, fo && fo.id, folderPath, fi.id));
+}
+// Halaman shared: folder / file di dalam folder yang sedang dibuka
+async function copySharedDeepLink(kind) {
+    closeFileOptions();
+    const code = pendingShareCode; if (!code) return;
+    const ownerId = String((pendingShareResolved && pendingShareResolved.ownerId) || (sharedRootItem && sharedRootItem.ownerId) || '').trim();
+    let raw = null; try { raw = await fetchRawSheets(); } catch (e) {}
+    const idOf = (path) => {
+        if (!raw || !raw.folderRows || !path) return '';
+        const r = raw.folderRows.find(x => String(x[0] || '').trim() === path && String(x[1] || '').trim() === ownerId);
+        return r ? String(r[3] || '').trim() : '';
+    };
+    if (kind === 'folder') {
+        const path = sharedMenuTargetFolderPath; if (!path) return;
+        copyTextToClipboard_(deepLinkFor_(code, idOf(path), path, ''));
+    } else {
+        const it = sharedMenuTargetFile; if (!it) return;
+        const folderPath = (it.folder && it.folder !== '#*null*#') ? String(it.folder) : '';
+        copyTextToClipboard_(deepLinkFor_(code, idOf(folderPath), folderPath, it.id));
+    }
+}
+// Cari target link khusus (folder/file) di bawah root share -> segmen nama relatif dari root.
+async function resolveDeepTarget_(rootPath, ownerId, deep) {
+    if (!deep || (!deep.d && !deep.p && !deep.f)) return null;
+    let raw = null; try { raw = await fetchRawSheets(); } catch (e) {}
+    if (!raw) return null;
+    ownerId = String(ownerId || '').trim();
+    let targetPath = null, fileId = '';
+    if (deep.f) {
+        const fr = (raw.sheet1Rows || []).find(r => String(r[0] || '').trim() === deep.f && String(r[8] || '').trim() === ownerId);
+        if (fr) { fileId = String(fr[0]).trim(); let fp = String(fr[4] || '').trim(); targetPath = (fp === '#*null*#') ? '' : fp; }
+    }
+    if (targetPath === null && deep.d) {
+        const dr = (raw.folderRows || []).find(r => String(r[3] || '').trim() === deep.d && String(r[1] || '').trim() === ownerId);
+        if (dr) targetPath = String(dr[0] || '').trim();
+    }
+    if (targetPath === null && deep.p) {
+        const pr = (raw.folderRows || []).find(r => String(r[0] || '').trim() === deep.p && String(r[1] || '').trim() === ownerId);
+        if (pr) targetPath = deep.p;
+    }
+    if (targetPath === null || !rootPath) return null;
+    const rl = rootPath.toLowerCase(), tl = targetPath.toLowerCase();
+    if (tl !== rl && tl.indexOf(rl + '/') !== 0) return null; // di luar cakupan share ini
+    const segments = tl === rl ? [] : targetPath.slice(rootPath.length + 1).split('/').filter(Boolean);
+    return { path: targetPath, segments, fileId };
+}
+
 async function saveShare() {
     if (shareCtx.privacy === 'restricted' && shareCtx.allowedUsers.length === 0) { showToast("Tambahkan minimal 1 orang, atau pilih opsi lain.", true); return; }
     showLoadingOverlay("Menyimpan pengaturan berbagi...", false, false);
@@ -4488,7 +4848,9 @@ async function saveShare() {
     hideLoadingOverlay();
     if (res && res.success) {
         shareCtx.shareId = res.shareId;
+        shareCtx.inheritedLink = ''; // sekarang punya pengaturan & link sendiri
         shareCtx.isDirty = false;
+        shareCtx.orig = snapshotShareCtx_();
         markRecentWrite(res.shareId); // FIX: halaman /?share=xxx pakai jalur GAS dulu selama cooldown, bukan gviz basi
         showToast("Pengaturan berbagi disimpan!", false);
         renderShareModalState();
@@ -4696,6 +5058,13 @@ async function handleSharedLink(code) {
     // alihkan ke Drive miliknya sendiri -- gak perlu lewat tampilan "shared".
     // Untuk folder langsung dibuka foldernya, untuk file langsung dicariin
     // lewat kolom cari.
+    // Link khusus folder/file (?d= / ?p= / ?f=): cari targetnya di bawah root share ini.
+    let deepTarget = null, deepMissed = false;
+    if (res.itemType === 'folder' && res.item && res.authorized !== false && (sharedDeepParams_.d || sharedDeepParams_.p || sharedDeepParams_.f)) {
+        deepTarget = await resolveDeepTarget_(res.item.path || '', res.ownerId, sharedDeepParams_);
+        deepMissed = !deepTarget;
+    }
+
     const ownerAccount = getViewerAccountForOwner(res.ownerId);
     if (ownerAccount) {
         let ok = true;
@@ -4704,7 +5073,7 @@ async function handleSharedLink(code) {
             ok = await authenticateToOwnerAccount(ownerAccount);
             hideLoadingOverlay();
         }
-        if (ok) { await redirectOwnerToDrive(ownerAccount, res); return; }
+        if (ok) { await redirectOwnerToDrive(ownerAccount, deepTarget ? Object.assign({}, res, { item: Object.assign({}, res.item, { path: deepTarget.path }) }) : res); return; }
     }
 
     // FIX BUG "LOADING TERUS": kalau sampai titik ini viewer TETAP belum
@@ -4728,8 +5097,19 @@ async function handleSharedLink(code) {
 
     // FIXED: Menggunakan sharedViewerUid bukan viewerUid
     if (res.itemType === 'file') renderSharedFileBody(res, code, sharedViewerUid);
-    else renderSharedFolderBody(res, code, sharedViewerUid, res.item.path);
+    else if (deepTarget && deepTarget.segments.length) {
+        sharedPathSegments = deepTarget.segments.slice();
+        await navigateSharedTo(); // buka folder yang dituju lewat jalur navigasi yang sama dengan klik manual
+    } else renderSharedFolderBody(res, code, sharedViewerUid, res.item.path);
     resetSharedViewScroll();
+    if (res.itemType === 'folder') {
+        if (deepMissed) showToast('Folder atau file di link ini sudah tidak ada. Menampilkan folder utama yang dibagikan.', true);
+        else if (deepTarget && deepTarget.fileId) {
+            const target = (sharedContentsCache.files || []).find(f => f.id === deepTarget.fileId);
+            if (target) setTimeout(() => openSharedFilePreviewModal(target, code, sharedViewerUid), 350);
+            else showToast('File di link ini tidak ditemukan atau tidak bisa diakses.', true);
+        }
+    }
 
     startSharedPolling(code);
 }
@@ -5781,7 +6161,7 @@ async function renderSharedFolderBody(res, shareId, viewerUid, subPath) {
             <input type="checkbox" class="file-checkbox" ${isSelected ? 'checked' : ''} onchange="toggleSharedSelect(event,'${f.id}', this)">
             <button class="icon-btn file-menu-btn" onclick="openSharedFileMenu(event, '${f.id}')"><span class="material-symbols-rounded" style="font-size:20px;">more_vert</span></button>
             <div class="file-thumbnail" id="shared-thumb-${f.id}"><span class="material-symbols-rounded" style="font-size:42px;">${getFileIcon(f.format)}</span></div>
-            <div class="file-info-area"><span class="file-title-text" title="${escapeHtml(displayFilename)}">${nameExtHTML_(f.name, ext)}</span><span class="file-sub">${formatBytes(f.size)}</span></div>
+            <div class="file-info-area"><span class="file-title-text" title="${escapeHtml(displayFilename)}">${nameExtHTML_(f.name, ext)}</span>${fileSubRowHTML_(formatBytes(f.size), f.id)}</div>
         `;
         attachLongPressHandlers(card, () => {
             suppressNextClick = true; sharedIsSelecting = true;
@@ -5877,8 +6257,10 @@ function openSharedFileMenu(e, fileId) {
     // FITUR "SALIN LINK PER-ITEM": lihat catatan yang sama di openSharedFolderMenu().
     const shareInfo = (sharedContentsCache.fileShares || {})[fileId];
     let copyLinkHTML = '';
-    if (shareInfo && shareInfo.privacy && shareInfo.privacy !== 'private') {
+    if (shareInfo && shareInfo.privacy) {
         copyLinkHTML = `<div class="action-menu-item" onclick="copySharedSubItemLink('${shareInfo.shareId}')"><span class="material-symbols-rounded">link</span> Salin Link</div>`;
+    } else {
+        copyLinkHTML = COPY_LINK_ITEM_HTML_("copySharedDeepLink('file')");
     }
     document.getElementById('file-opt-container').innerHTML = `
         <div class="action-menu-item" onclick="openSharedFileInfoFromMenu()"><span class="material-symbols-rounded">info</span> Detail Berkas</div>
@@ -5961,7 +6343,7 @@ function openSharedFileInfoFromMenu() {
     // FIX: metadata kamera (EXIF) sekarang juga berlaku di halaman shared --
     // sebelumnya cuma tersedia di Drive milik sendiri. Diambil lewat rute
     // shared (get_chunks + shareId), yang tetap divalidasi izin akses di server.
-    if (['jpg','jpeg','png','webp','tiff','cr2','nef','arw','dng','raw','rw2','orf','pef','srw'].includes(ext)) {
+    if (['jpg','jpeg','png','webp','tiff','tif','heic','heif','avif','cr2','nef','arw','dng','raw','rw2','orf','pef','srw'].includes(ext)) {
         loadExifForSharedFile(item, exifContainer);
     }
     document.getElementById('file-info-modal').style.display = 'flex';
@@ -6013,10 +6395,15 @@ function openSharedFolderMenu(e, folderPath) {
     // untuk disalin.
     const shareInfo = (sharedContentsCache.subfolderShares || {})[folderPath];
     let copyLinkHTML = '';
-    if (shareInfo && shareInfo.privacy && shareInfo.privacy !== 'private') {
+    if (shareInfo && shareInfo.privacy) {
+        // punya pengaturan berbagi SENDIRI -> pakai linknya sendiri (kecuali private)
         copyLinkHTML = `<div class="action-menu-item" onclick="copySharedSubItemLink('${shareInfo.shareId}')"><span class="material-symbols-rounded">link</span> Salin Link</div>`;
+    } else {
+        // tidak punya pengaturan sendiri -> link khusus folder ini, ikut akses folder induk (realtime)
+        copyLinkHTML = COPY_LINK_ITEM_HTML_("copySharedDeepLink('folder')");
     }
     document.getElementById('file-opt-container').innerHTML = `
+        <div class="action-menu-item" onclick="openSharedFolderInfoFromMenu()"><span class="material-symbols-rounded">info</span> Informasi</div>
         <div class="action-menu-item" onclick="downloadSharedFolderFromMenu()"><span class="material-symbols-rounded">folder_zip</span> Download sebagai ZIP</div>
         ${copyLinkHTML}
         ${editItemsHTML}
