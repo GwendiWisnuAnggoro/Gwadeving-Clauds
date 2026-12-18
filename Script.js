@@ -201,6 +201,7 @@ const AKUN_GAS = [
     { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
     { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
 ];
+
 const STORE_URL = String("https://gwadeving-store.gwendikawaitta.workers.dev").trim().replace(/\/+$/, ""); // isi URL Worker DI DALAM tanda kutip "", contoh https://gwadeving-store.xxx.workers.dev (garis miring di akhir otomatis dibuang)
 console.info('[Gwadeving] build v28 | STORE_URL =', STORE_URL);
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
@@ -1456,6 +1457,85 @@ function navigateToFolder(path) {
     renderUI();
 }
 
+// ===== Dropdown posisi folder (menjorok ke dalam, bisa di-scroll & di-grab) =====
+(function injectFolderTreeStyles_() {
+    const st = document.createElement('style');
+    st.textContent = `
+        .crumb-dd { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border:1px solid var(--border-color); border-radius:10px; cursor:pointer; font-size:13px; color:var(--text-primary); max-width:100%; }
+        .crumb-dd b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:46vw; display:inline-block; vertical-align:bottom; }
+        #folder-tree-pop { position:fixed; z-index:99999; background:var(--bg-main, #fff); border:1px solid var(--border-color); border-radius:14px; box-shadow:var(--shadow-card, 0 6px 24px rgba(0,0,0,.18)); overflow:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; touch-action:pan-x pan-y; cursor:grab; user-select:none; -webkit-user-select:none; scrollbar-width:none; padding:6px; }
+        #folder-tree-pop::-webkit-scrollbar { display:none; }
+        #folder-tree-pop.grabbing { cursor:grabbing; }
+        #folder-tree-pop .ft-row { display:flex; align-items:center; gap:6px; padding:9px 10px; border-radius:10px; font-size:13.5px; white-space:nowrap; min-width:max-content; color:var(--text-primary); }
+        #folder-tree-pop .ft-row:hover { background:var(--surface-subtle, rgba(0,0,0,.05)); }
+        #folder-tree-pop .ft-row.cur { background:var(--primary-light, rgba(0,0,0,.06)); font-weight:800; color:var(--primary); }
+        #folder-tree-pop .ft-row.kid { color:var(--text-muted); }
+        #folder-tree-pop .ft-badge { font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:var(--primary); color:#fff; margin-left:6px; }
+    `;
+    document.head.appendChild(st);
+})();
+function closeFolderTree_() {
+    const p = document.getElementById('folder-tree-pop'); if (p) p.remove();
+    document.removeEventListener('pointerdown', _ftOutside_, true);
+    document.removeEventListener('keydown', _ftEsc_, true);
+}
+function _ftOutside_(e) { const p = document.getElementById('folder-tree-pop'); if (p && !p.contains(e.target) && !e.target.closest('.crumb-dd')) closeFolderTree_(); }
+function _ftEsc_(e) { if (e.key === 'Escape') closeFolderTree_(); }
+function toggleFolderTree_(ev) {
+    if (ev) ev.stopPropagation();
+    if (document.getElementById('folder-tree-pop')) { closeFolderTree_(); return; }
+    const btn = ev && ev.currentTarget ? ev.currentTarget : document.querySelector('.crumb-dd');
+    if (!btn) return;
+    const segs = currentPath ? currentPath.split('/') : [];
+    const pad = d => 10 + d * 18;
+    const row = (depth, icon, label, path, cls, badge) => `<div class="ft-row ${cls || ''}" style="padding-left:${pad(depth)}px; cursor:pointer;" data-path="${escapeHtml(path)}">${depth > 0 ? '<span class="material-symbols-rounded" style="font-size:16px; opacity:.55;">subdirectory_arrow_right</span>' : ''}<span class="material-symbols-rounded" style="font-size:20px;">${icon}</span><span>${escapeHtml(label)}</span>${badge ? '<span class="ft-badge">Kamu di sini</span>' : ''}</div>`;
+    let html = row(0, 'home', 'Beranda', '', segs.length === 0 ? 'cur' : '', segs.length === 0);
+    let built = '';
+    segs.forEach((seg, i) => {
+        built = built ? built + '/' + seg : seg;
+        const isCur = i === segs.length - 1;
+        html += row(i + 1, isCur ? 'folder_open' : 'folder', seg, built, isCur ? 'cur' : '', isCur);
+    });
+    const kids = new Set();
+    getAllFolderPaths().forEach(fp => {
+        if (currentPath ? fp.startsWith(currentPath + '/') : true) {
+            const rel = currentPath ? fp.substring(currentPath.length + 1) : fp;
+            const first = rel.split('/')[0];
+            if (first) kids.add(currentPath ? currentPath + '/' + first : first);
+        }
+    });
+    Array.from(kids).sort((x, y) => x.localeCompare(y)).forEach(k => { html += row(segs.length + 1, 'folder', k.split('/').pop(), k, 'kid', false); });
+    const r = btn.getBoundingClientRect();
+    const pop = document.createElement('div'); pop.id = 'folder-tree-pop'; pop.innerHTML = html;
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - 8 - 120));
+    pop.style.left = left + 'px'; pop.style.top = (r.bottom + 6) + 'px';
+    pop.style.width = Math.min(340, window.innerWidth - left - 8) + 'px';
+    pop.style.maxHeight = Math.max(160, Math.min(window.innerHeight * 0.55, window.innerHeight - r.bottom - 16)) + 'px';
+    document.body.appendChild(pop);
+    // grab-to-scroll (mouse/pen); sentuhan memakai scroll bawaan
+    let drag = null, moved = false;
+    pop.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'touch') return;
+        drag = { x: e.clientX, y: e.clientY, sl: pop.scrollLeft, st: pop.scrollTop }; moved = false;
+    });
+    window.addEventListener('pointermove', e => {
+        if (!drag) return;
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!moved && Math.abs(dx) + Math.abs(dy) > 5) { moved = true; pop.classList.add('grabbing'); }
+        if (moved) { pop.scrollLeft = drag.sl - dx; pop.scrollTop = drag.st - dy; }
+    });
+    window.addEventListener('pointerup', () => { drag = null; pop.classList.remove('grabbing'); });
+    pop.addEventListener('click', e => {
+        if (moved) { moved = false; return; }
+        const rw = e.target.closest('.ft-row'); if (!rw) return;
+        const path = rw.getAttribute('data-path') || '';
+        closeFolderTree_();
+        if (path !== currentPath) navigateToFolder(path);
+    });
+    document.addEventListener('pointerdown', _ftOutside_, true);
+    document.addEventListener('keydown', _ftEsc_, true);
+}
+
 function getAllFolderPaths() {
     const folders = new Set();
     if (stateArray.folders) {
@@ -1572,14 +1652,8 @@ function renderUI() {
             let segments = currentPath.split('/');
             titleEl.innerText = segments[segments.length - 1];
             titleEl.title = segments[segments.length - 1];
-            let crumbHTML = `<span onclick="navigateToFolder('')">Beranda</span>`; let builtPath = '';
-            segments.forEach((seg, idx) => {
-                builtPath = builtPath ? builtPath + '/' + seg : seg;
-                if (idx === segments.length - 1) crumbHTML += ` / <span>${escapeHtml(seg)}</span>`;
-                else crumbHTML += ` / <span onclick="navigateToFolder('${jsStr(builtPath)}')">${escapeHtml(seg)}</span>`;
-            });
+            const crumbHTML = `<span class="crumb-dd" onclick="toggleFolderTree_(event)"><span class="material-symbols-rounded" style="font-size:18px;">folder_open</span><span>Di dalam: <b>${escapeHtml(segments[segments.length - 1])}</b></span><span class="material-symbols-rounded" style="font-size:20px;">expand_more</span></span>`;
             breadcrumbEl.innerHTML = crumbHTML;
-            requestAnimationFrame(() => { breadcrumbEl.scrollLeft = breadcrumbEl.scrollWidth; });
         }
         document.getElementById('files-section-title').innerText = 'Berkas';
         renderFoldersAndFiles(q);
@@ -1649,15 +1723,18 @@ function renderFolderTabOnly(filterText = '') {
     const folderList = document.getElementById('folder-list');
     let all = getAllFolderPaths();
     if (filterText) all = all.filter(fp => fp.toLowerCase().includes(filterText.toLowerCase()));
+    all.sort((x, y) => { const a = x.split('/'), b = y.split('/'); for (let i = 0; i < Math.min(a.length, b.length); i++) { const c = a[i].localeCompare(b[i]); if (c) return c; } return a.length - b.length; });
     renderInBatches_(folderList, all, (fullFolderPath) => {
         const stats = getFolderStats(fullFolderPath);
+        const depth_ = fullFolderPath.split('/').length - 1;
         let metaText = `${stats.files} file`; if (stats.size > 0) metaText += ` • ${formatBytes(stats.size)}`;
         const card = document.createElement('div'); card.className = 'folder-card';
+        card.style.gridColumn = '1 / -1'; card.style.marginLeft = (depth_ * 18) + 'px';
         card.onclick = (e) => { if (!e.target.closest('button')) navigateToFolder(fullFolderPath); };
         const safeAttrPath = jsStr(fullFolderPath);
         card.innerHTML = `
             <div class="folder-icon-box"><span class="material-symbols-rounded">folder</span></div>
-            <div class="folder-info"><span class="folder-name" title="${escapeHtml(fullFolderPath)}">${escapeHtml(fullFolderPath)}</span><span class="folder-meta">${metaText}</span></div>
+            <div class="folder-info"><span class="folder-name" title="${escapeHtml(fullFolderPath)}">${escapeHtml(fullFolderPath.split('/').pop())}</span><span class="folder-meta">${metaText}</span></div>
             <button class="icon-btn" style="padding:4px; margin-right:-4px;" onclick="openFolderOptions(event, '${safeAttrPath}')"><span class="material-symbols-rounded" style="font-size:22px;">more_vert</span></button>
         `;
         return card;
@@ -2545,70 +2622,24 @@ function toDMS_(val, pos, neg) {
 function gpsBlockHTML_(o) {
     const lat = Number(o.latitude), lng = Number(o.longitude);
     const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
-    const row = (label, val) => `<div style="margin-bottom:3px;">${label}: <b>${val}</b></div>`;
-    let extra = '';
-    const alt = Number(o.GPSAltitude);
-    if (Number.isFinite(alt)) {
-        const below = o.GPSAltitudeRef === 1 || /below/i.test(String(o.GPSAltitudeRef || ''));
-        extra += row('Ketinggian', `${(below ? -alt : alt).toFixed(1)} m`);
-    }
-    const dir = Number(o.GPSImgDirection);
-    if (Number.isFinite(dir)) extra += row('Arah kamera', `${dir.toFixed(0)}°`);
-    return `<div style="display:flex; align-items:flex-start; gap:8px; margin:12px 0 8px; padding:12px; background:var(--bg-surface, rgba(0,0,0,0.03)); border:1px solid var(--border-color); border-radius:12px;">
-        <span class="material-symbols-rounded" style="font-size:22px; color:var(--primary); flex:none;">location_on</span>
-        <div style="min-width:0; flex:1;">
-            <div style="font-weight:800; color:var(--text-primary); margin-bottom:6px;">GPS</div>
-            ${row('Latitude', lat.toFixed(6))}
-            ${row('Longitude', lng.toFixed(6))}
-            <div style="font-size:12px; color:var(--text-muted); margin-bottom:6px; overflow-wrap:anywhere;">${toDMS_(lat, 'N', 'S')} &nbsp; ${toDMS_(lng, 'E', 'W')}</div>
-            ${extra}
-            <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex; align-items:center; gap:6px; margin-top:6px; padding:8px 12px; border-radius:10px; background:var(--primary); color:#fff; font-weight:700; font-size:13px; text-decoration:none;"><span class="material-symbols-rounded" style="font-size:18px;">map</span> Buka di Google Maps</a>
-        </div>
-    </div>`;
-}
-function exifValToText_(v) {
-    if (v === null || v === undefined) return '';
-    if (v instanceof Date) return isNaN(v) ? '' : v.toLocaleString('id-ID');
-    if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(Math.round(v * 100000) / 100000);
-    if (typeof v === 'boolean') return v ? 'Ya' : 'Tidak';
-    if (typeof v === 'string') return v.length > 300 ? v.slice(0, 300) + '…' : v;
-    if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) {
-        const n = v.byteLength;
-        if (n > 32) return `[data biner ${formatBytes(n)}]`;
-        return Array.from(new Uint8Array(v.buffer || v, v.byteOffset || 0, n)).join(', ');
-    }
-    if (Array.isArray(v)) {
-        const t = v.map(x => exifValToText_(x)).join(', ');
-        return t.length > 300 ? t.slice(0, 300) + '…' : t;
-    }
-    try { const t = JSON.stringify(v); return t.length > 300 ? t.slice(0, 300) + '…' : t; } catch (e) { return String(v); }
-}
-function allExifListHTML_(o) {
-    const keys = Object.keys(o || {}).sort((a, b) => a.localeCompare(b));
-    let rows = '';
-    let n = 0;
-    keys.forEach(k => {
-        const t = exifValToText_(o[k]);
-        if (t === '') return;
-        n++;
-        rows += `<div style="display:flex; gap:10px; padding:6px 0; border-bottom:1px solid var(--border-color); font-size:12.5px;"><span style="flex:0 0 42%; color:var(--text-muted); overflow-wrap:anywhere;">${escapeHtml(k)}</span><b style="flex:1; min-width:0; overflow-wrap:anywhere; word-break:break-word; color:var(--text-primary);">${escapeHtml(t)}</b></div>`;
-    });
-    if (!n) return '';
-    return `<div style="margin-top:12px;"><div style="font-weight:800; color:var(--text-primary); margin-bottom:6px;">Semua Metadata (${n})</div><div style="max-height:260px; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding-right:4px; border:1px solid var(--border-color); border-radius:12px; padding:2px 10px;">${rows}</div></div>`;
+    return `<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><span class="material-symbols-rounded" style="font-size:20px; color:var(--primary);">location_on</span><span>Lokasi: <a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" style="color:var(--primary); font-weight:700; overflow-wrap:anywhere;">${lat.toFixed(6)}, ${lng.toFixed(6)}</a></span></div>`;
 }
 async function parseAndShowExif(urlOrBlob, container) {
     const exifrReady = await ensureExifrLoaded();
     if (!exifrReady || !window.exifr) { container.innerHTML = `<div style="margin-top:12px; font-size:12px; color:var(--text-muted);">Library EXIFR gagal dimuat (cek koneksi internet), coba buka lagi.</div>`; return; }
     try {
-        let output = await exifr.parse(urlOrBlob, { tiff: true, ifd0: true, ifd1: true, exif: true, gps: true, interop: true, xmp: true, iptc: true, icc: true, jfif: true, ihdr: true, makerNote: true, userComment: true, mergeOutput: true, chunked: false });
+        let output = await exifr.parse(urlOrBlob, { tiff: true, exif: true, gps: true, xmp: true, iptc: true, chunked: false });
         if (!hasGps_(output)) {
             try {
                 const g = await exifr.gps(urlOrBlob);
                 if (g && Number.isFinite(Number(g.latitude)) && Number.isFinite(Number(g.longitude))) output = Object.assign({}, output || {}, { latitude: g.latitude, longitude: g.longitude });
             } catch (e) {}
         }
-        if (output && (Object.keys(output).length > 0 || hasGps_(output))) {
-            let html = `<div style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border-color); font-size:13.5px;"><strong style="color:var(--text-primary); display:block; margin-bottom:10px;">Metadata Fotografi:</strong>`;
+        const hasPhoto_ = !!(output && (output.Make || output.Model || output.ISO || output.ExposureTime || output.FNumber || output.FocalLength));
+        if (output && (hasPhoto_ || hasGps_(output))) {
+            let html = `<div style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border-color); font-size:13.5px;">`;
+            if (hasPhoto_) {
+                html += `<strong style="color:var(--text-primary); display:block; margin-bottom:10px;">Metadata Fotografi:</strong>`;
             if (output.Make || output.Model) {
                 const brand = output.Make || ''; const model = output.Model || '';
                 const fullName = model.toLowerCase().startsWith(brand.toLowerCase()) ? model : `${brand} ${model}`.trim();
@@ -2618,8 +2649,11 @@ async function parseAndShowExif(urlOrBlob, container) {
             if (output.ExposureTime) { const shutter = output.ExposureTime < 1 ? `1/${Math.round(1 / output.ExposureTime)}s` : `${output.ExposureTime}s`; html += `<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><span class="material-symbols-rounded" style="font-size:20px; color:var(--primary);">shutter_speed</span><span>Shutter: <b>${shutter}</b></span></div>`; }
             if (output.FNumber) html += `<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><span class="material-symbols-rounded" style="font-size:20px; color:var(--primary);">camera</span><span>Aperture: <b>f/${output.FNumber}</b></span></div>`;
             if (output.FocalLength) html += `<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><span class="material-symbols-rounded" style="font-size:20px; color:var(--primary);">straighten</span><span>Focal Length: <b>${output.FocalLength}mm</b></span></div>`;
-            if (hasGps_(output)) html += gpsBlockHTML_(output);
-            html += allExifListHTML_(output);
+            }
+            if (hasGps_(output)) {
+                html += `<strong style="color:var(--text-primary); display:block; margin:${hasPhoto_ ? '6px' : '0'} 0 10px;">Metadata GPS:</strong>`;
+                html += gpsBlockHTML_(output);
+            }
             html += `</div>`;
             container.innerHTML = html;
         } else { container.innerHTML = `<div style="margin-top:12px; font-size:12px; color:var(--text-muted);">Tidak ada metadata kamera pada file ini.</div>`; }
