@@ -201,7 +201,6 @@ const AKUN_GAS = [
     { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
     { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
 ];
-
 const STORE_URL = String("https://gwadeving-store.gwendikawaitta.workers.dev").trim().replace(/\/+$/, ""); // isi URL Worker DI DALAM tanda kutip "", contoh https://gwadeving-store.xxx.workers.dev (garis miring di akhir otomatis dibuang)
 console.info('[Gwadeving] build v28 | STORE_URL =', STORE_URL);
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
@@ -3099,7 +3098,39 @@ function updateAggregateUploadUI() {
     const percent = totalBytes > 0 ? Math.min(100, (loadedBytes / totalBytes) * 100).toFixed(1) : 0;
     if (progressBar) progressBar.style.width = percent + '%';
     if (percentEl) percentEl.innerText = percent + '%';
-    if (fileNameText) fileNameText.innerText = `${doneCount}/${refList.length} selesai${errorCount ? ', ' + errorCount + ' gagal/dibatalkan' : ''}`;
+    if (fileNameText) fileNameText.innerText = `${doneCount}/${refList.length} berkas${errorCount ? ', ' + errorCount + ' gagal/dibatalkan' : ''}`;
+
+    // Info realtime untuk user selama proses upload (pengganti pesan "Selesai!")
+    const liveEl = document.getElementById('upload-status-text');
+    if (liveEl) {
+        const now = Date.now();
+        if (!_aggSpeed_.t || loadedBytes < _aggSpeed_.bytes) {
+            _aggSpeed_ = { t: now, bytes: loadedBytes, bps: 0 };
+        } else if (now - _aggSpeed_.t >= 700) {
+            const inst = (loadedBytes - _aggSpeed_.bytes) / ((now - _aggSpeed_.t) / 1000);
+            _aggSpeed_.bps = _aggSpeed_.bps ? (_aggSpeed_.bps * 0.6 + inst * 0.4) : inst;
+            _aggSpeed_.t = now; _aggSpeed_.bytes = loadedBytes;
+        }
+        const waiting = refList.some(it => it.status === 'queued' || it.status === 'uploading');
+        if (!waiting) {
+            liveEl.innerText = errorCount ? `${errorCount} berkas gagal/dibatalkan` : '';
+        } else {
+            const active = refList.filter(it => it.status === 'uploading');
+            const parts = [];
+            if (loadedBytes <= 0 && active.length) {
+                parts.push((active[0].statusText || 'Menyiapkan...').replace(/^\[\d+\/\d+\]\s*/, ''));
+            } else {
+                parts.push(`Mengunggah ${active.length || 1} berkas`);
+                parts.push(`${formatBytes(loadedBytes)} / ${formatBytes(totalBytes)}`);
+                if (_aggSpeed_.bps > 0) {
+                    parts.push(`${formatBytes(_aggSpeed_.bps)}/s`);
+                    const eta = Math.max(0, (totalBytes - loadedBytes) / _aggSpeed_.bps);
+                    if (isFinite(eta)) parts.push(`sisa ${Math.floor(eta / 60) > 0 ? Math.floor(eta / 60) + 'm ' : ''}${Math.floor(eta % 60)}s`);
+                }
+            }
+            liveEl.innerText = parts.join(' • ');
+        }
+    }
 }
 
 function renderUploadQueue() {
@@ -3296,6 +3327,39 @@ function generateVideoThumbnail(file) {
     });
 }
 
+// Thumbnail yang baru jadi langsung dimasukkan ke kotak kecil di kiri kartu antrean.
+function setQueueItemThumb_(item, blob) {
+    if (!item || !blob || !uploadQueue.includes(item)) return;
+    const old = item.previewUrl;
+    item.thumbBlob = blob;
+    item.previewUrl = URL.createObjectURL(blob);
+    if (old) { try { URL.revokeObjectURL(old); } catch (e) {} }
+    renderUploadQueue();
+}
+
+// Warna garis loading upload: hijau muda di atas track abu gelap supaya kontras.
+(function injectUploadBarStyles_() {
+    const st = document.createElement('style');
+    st.textContent = `
+        #upload-progress-box .progress-track, .upload-queue-card .progress-track {
+            background: rgba(100,116,139,.38) !important;
+            border-radius: 999px; overflow: hidden;
+            box-shadow: inset 0 0 0 1px rgba(100,116,139,.35);
+        }
+        #upload-progress-box .progress-track { height: 8px !important; }
+        .upload-queue-card .progress-track { height: 7px !important; }
+        #upload-progress-bar, .upload-queue-card .progress-fill {
+            background: linear-gradient(90deg, #4ade80, #86efac) !important;
+            box-shadow: 0 0 8px rgba(74,222,128,.6);
+            border-radius: 999px;
+            transition: width .25s ease;
+        }
+    `;
+    document.head.appendChild(st);
+})();
+
+let _aggSpeed_ = { t: 0, bytes: 0, bps: 0 };
+
 async function startMultiUpload() {
     if (uploadQueue.length === 0) return showToast("Pilih file terlebih dahulu!", true);
     if (isUploadInProgress) return;
@@ -3316,6 +3380,7 @@ async function startMultiUpload() {
     isUploadInProgress = true;
     isUploadCancelled = false;
     lastUploadFailureMessage = null;
+    _aggSpeed_ = { t: 0, bytes: 0, bps: 0 };
 
     const btn = document.getElementById('btn-upload');
     btn.disabled = true;
@@ -3374,9 +3439,7 @@ async function startMultiUpload() {
     } else {
         const failCount = totalFiles - successCount;
         const sText = document.getElementById('upload-status-text');
-        sText.innerHTML = failCount > 0
-            ? `Selesai! <b>${successCount} dari ${totalFiles}</b> berkas berhasil, ${failCount} gagal/dibatalkan.`
-            : `Selesai! <b>${successCount} dari ${totalFiles}</b> berkas berhasil diunggah.`;
+        if (sText) sText.innerText = failCount > 0 ? `${failCount} berkas gagal/dibatalkan` : '';
         if (sharedUploadActive) {
             if (!sharedIsSelecting) renderSharedFolderBody({ item: { name: sharedCurrentFolderName, contents: sharedContentsCache }, ownerId: pendingShareResolved && pendingShareResolved.ownerId, ownerName: pendingShareResolved && pendingShareResolved.ownerName, role: sharedUploadFabRole }, sharedUploadShareId, sharedViewerUid, sharedCurrentPath);
         } else {
@@ -3387,7 +3450,7 @@ async function startMultiUpload() {
         if (failCount > 0) {
             renderUploadQueue();
         } else {
-            setTimeout(() => { closeUploadModal(); box.style.display = 'none'; uploadQueue = []; }, 1400);
+            setTimeout(() => { closeUploadModal(); box.style.display = 'none'; uploadQueue = []; }, 800);
         }
     }
 }
@@ -3436,6 +3499,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
         if (isUploadCancelled || item.cancelRequested) return false;
 
         if (thumbBlob) {
+            setQueueItemThumb_(item, thumbBlob);
             const fdThumb = new FormData();
             fdThumb.append('chat_id', TELEGRAM_CHAT_ID);
             fdThumb.append('document', thumbBlob, 'cover.dat');
@@ -3457,11 +3521,14 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
         setStatusText(`${prefix}Menyiapkan preview image...`);
         let previewBlob = null;
         let extractedJpegFallback = null;
+        const needsHeavyDecode = ['heic', 'heif', 'tif', 'tiff'].includes(format);
+        const decodeTimeoutMs = needsHeavyDecode ? 60000 : 15000;
+        if (needsHeavyDecode) setStatusText(`${prefix}Mendekode ${format.toUpperCase()} untuk thumbnail...`);
 
         try {
             previewBlob = await Promise.race([
-                convertImageToWebP(fileInput, 5 * 1024 * 1024),
-                new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 9000))
+                convertImageToWebP(fileInput, 5 * 1024 * 1024, format),
+                new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), decodeTimeoutMs))
             ]);
         } catch (e) { previewBlob = null; }
 
@@ -3484,6 +3551,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
         if (!previewBlob && extractedJpegFallback) previewBlob = extractedJpegFallback;
 
         if (previewBlob) {
+            setQueueItemThumb_(item, previewBlob);
             const fdThumb = new FormData();
             fdThumb.append('chat_id', TELEGRAM_CHAT_ID);
             fdThumb.append('document', previewBlob, 'cover.dat');
@@ -5433,17 +5501,146 @@ function tryDecodeViaImgTag(blob, timeoutMs = 4000) {
     });
 }
 
-async function convertImageToWebP(blob, maxBytes=5*1024*1024) {
-    if (!blob || !String(blob.type).startsWith('image/')) return null;
+// ===== DECODER FORMAT KHUSUS: HEIC/HEIF + TIFF =====
+// Chrome/Firefox/Edge tidak bisa membaca HEIC/HEIF/TIFF secara native. Di sini kita
+// muat library decoder (pertama cari di folder vendor/, lalu CDN sebagai cadangan),
+// ubah jadi JPEG biasa, baru dipakai untuk thumbnail & preview.
+const RAW_IMAGE_EXTS_ = new Set(['cr2','nef','arw','dng','raw','rw2','orf','pef','srw']);
+const HEIC_LIB_URLS_ = [
+    'vendor/heic2any.min.js',
+    'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js',
+    'https://unpkg.com/heic2any@0.0.4/dist/heic2any.min.js'
+];
+const HEICTO_LIB_URLS_ = [
+    'vendor/heic-to.js',
+    'https://cdn.jsdelivr.net/npm/heic-to@1/dist/iife/heic-to.js'
+];
+const PAKO_LIB_URLS_ = [
+    'vendor/pako.min.js',
+    'https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js'
+];
+const UTIF_LIB_URLS_ = [
+    'vendor/UTIF.js',
+    'https://cdn.jsdelivr.net/npm/utif@3.1.0/UTIF.js',
+    'https://unpkg.com/utif@3.1.0/UTIF.js'
+];
+const _libLoadPromises_ = {};
+function loadScriptOnce_(urls, isReady, key) {
+    if (isReady()) return Promise.resolve(true);
+    if (_libLoadPromises_[key]) return _libLoadPromises_[key];
+    const p = (async () => {
+        for (const url of urls) {
+            const loaded = await new Promise(resolve => {
+                const sc = document.createElement('script');
+                sc.src = url; sc.async = true;
+                sc.onload = () => resolve(true);
+                sc.onerror = () => { sc.remove(); resolve(false); };
+                document.head.appendChild(sc);
+            });
+            if (loaded && isReady()) return true;
+        }
+        return false;
+    })();
+    _libLoadPromises_[key] = p;
+    p.then(ok => { if (!ok) delete _libLoadPromises_[key]; });
+    return p;
+}
+
+// Deteksi format asli lewat byte awal file (nama/ekstensi file kadang bohong,
+// misalnya HEIC yang dinamai .jpg).
+async function sniffImageKind_(blob) {
+    const head = new Uint8Array(await blob.slice(0, 16).arrayBuffer());
+    const txt = (a, b) => String.fromCharCode.apply(null, Array.from(head.slice(a, b)));
+    if (txt(4, 8) === 'ftyp') {
+        const brand = txt(8, 12);
+        if (/^(heic|heix|hevc|hevx|heim|heis|mif1|msf1)$/.test(brand)) return 'heic';
+        if (/^(avif|avis)$/.test(brand)) return 'avif';
+    }
+    const le = head[0] === 0x49 && head[1] === 0x49 && head[2] === 0x2A && head[3] === 0x00;
+    const be = head[0] === 0x4D && head[1] === 0x4D && head[2] === 0x00 && head[3] === 0x2A;
+    if (le || be) return 'tiff';
+    return null;
+}
+
+async function decodeHeic_(blob) {
+    if (await loadScriptOnce_(HEIC_LIB_URLS_, () => !!window.heic2any, 'heic2any')) {
+        try {
+            const out = await window.heic2any({ blob: new Blob([blob], { type: 'image/heic' }), toType: 'image/jpeg', quality: 0.92 });
+            const b = Array.isArray(out) ? out[0] : out;
+            if (b && b.size > 0) return b;
+        } catch (e) { console.warn('heic2any gagal, coba decoder cadangan', e); }
+    }
+    if (await loadScriptOnce_(HEICTO_LIB_URLS_, () => !!(window.HeicTo || window.heicTo), 'heicto')) {
+        try {
+            const fn = window.HeicTo || window.heicTo;
+            const out = await fn({ blob: blob, type: 'image/jpeg', quality: 0.92 });
+            if (out && out.size > 0) return out;
+        } catch (e) { console.warn('heic-to gagal', e); }
+    }
+    return null;
+}
+
+async function decodeTiff_(blob) {
+    await loadScriptOnce_(PAKO_LIB_URLS_, () => !!window.pako, 'pako'); // opsional, untuk TIFF terkompresi
+    if (!(await loadScriptOnce_(UTIF_LIB_URLS_, () => !!window.UTIF, 'utif'))) return null;
+    try {
+        const buf = await blob.arrayBuffer();
+        const ifds = window.UTIF.decode(buf);
+        if (!ifds || !ifds.length) return null;
+        const area = f => ((f.t256 && f.t256[0]) || f.width || 0) * ((f.t257 && f.t257[0]) || f.height || 0);
+        let best = ifds[0];
+        ifds.forEach(f => { if (area(f) > area(best)) best = f; });
+        window.UTIF.decodeImage(buf, best, ifds);
+        const rgba = window.UTIF.toRGBA8(best);
+        const w = best.width, h = best.height;
+        if (!w || !h || !rgba) return null;
+        const tmp = document.createElement('canvas'); tmp.width = w; tmp.height = h;
+        tmp.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), w, h), 0, 0);
+        const out = document.createElement('canvas'); out.width = w; out.height = h;
+        const octx = out.getContext('2d');
+        octx.fillStyle = '#ffffff'; octx.fillRect(0, 0, w, h);
+        octx.drawImage(tmp, 0, 0);
+        return await new Promise(r => out.toBlob(r, 'image/jpeg', 0.92));
+    } catch (e) { console.warn('Decode TIFF gagal', e); return null; }
+}
+
+// Mengembalikan Blob JPEG yang bisa dirender browser, atau null kalau bukan HEIC/TIFF / gagal.
+async function decodeSpecialImage_(blob, extHint) {
+    const ext = String(extHint || '').toLowerCase();
+    let kind = null;
+    try { kind = await sniffImageKind_(blob); } catch (e) {}
+    const isHeic = kind === 'heic' || ext === 'heic' || ext === 'heif';
+    const isTiff = ((kind === 'tiff') && !RAW_IMAGE_EXTS_.has(ext)) || ext === 'tif' || ext === 'tiff';
+    if (isHeic) { const r = await decodeHeic_(blob); if (r) return r; }
+    if (isTiff) { const r = await decodeTiff_(blob); if (r) return r; }
+    return null;
+}
+
+async function convertImageToWebP(blob, maxBytes=5*1024*1024, extHint) {
+    if (!blob) return null;
+    const t = String(blob.type || '');
+    // File HEIC/TIFF dari picker sering punya type kosong -> jangan langsung ditolak.
+    const looksImage = t.startsWith('image/') || t === '' || t === 'application/octet-stream' || (extHint && IMAGE_EXTENSIONS.has(String(extHint).toLowerCase()));
+    if (!looksImage) return null;
     if (blob.type === 'image/webp' && blob.size <= maxBytes) return blob;
 
-    let source = await createImageBitmap(blob).catch(()=>null);
+    let work = blob;
+    let source = await createImageBitmap(work).catch(()=>null);
     let isBitmap = !!source;
-    if (!source) source = await tryDecodeViaImgTag(blob);
+    if (!source) source = await tryDecodeViaImgTag(work);
+    if (!source) {
+        const decoded = await decodeSpecialImage_(work, extHint).catch(()=>null);
+        if (decoded) {
+            work = decoded;
+            source = await createImageBitmap(work).catch(()=>null);
+            isBitmap = !!source;
+            if (!source) source = await tryDecodeViaImgTag(work);
+        }
+    }
     if (!source) return null;
 
     let w = source.width, h = source.height;
-    let scale = Math.min(1, Math.sqrt(maxBytes / Math.max(blob.size,1)) * 1.25);
+    let scale = Math.min(1, Math.sqrt(maxBytes / Math.max(work.size,1)) * 1.25);
     w = Math.max(1, Math.round(w * scale)); h = Math.max(1, Math.round(h * scale));
     for (let attempt=0; attempt<6; attempt++) {
         const canvas=document.createElement('canvas'); canvas.width=w; canvas.height=h;
@@ -5694,6 +5891,25 @@ async function renderPreviewContent(url, ext, container, blob) {
         if (IMAGE_EXTENSIONS.has(ext)) {
             let displayUrl = url;
             let isRawExtractedPreview = false;
+            // HEIC/HEIF/TIFF: kalau browser tidak bisa baca native, decode dulu jadi JPEG.
+            if (blob && blob.type !== 'image/webp') {
+                let sniffed = null;
+                if (['jpg','jpeg','png'].includes(ext)) { try { sniffed = await sniffImageKind_(blob); } catch (e) {} }
+                const needSpecial = ['heic','heif','tif','tiff'].includes(ext) || sniffed === 'heic' || sniffed === 'tiff';
+                if (needSpecial) {
+                    let nativeOk = false;
+                    try { const bm = await createImageBitmap(blob); if (bm.close) bm.close(); nativeOk = true; } catch (e) {}
+                    if (!nativeOk) {
+                        previewLoading(container, 'Mengonversi gambar agar bisa ditampilkan...');
+                        let dec = null;
+                        try { dec = await decodeSpecialImage_(blob, ext); } catch (e) {}
+                        if (!dec && (ext === 'heic' || ext === 'heif')) {
+                            try { const u8 = await extractRawEmbeddedPreview(blob); if (u8) dec = new Blob([u8], { type: 'image/jpeg' }); } catch (e) {}
+                        }
+                        if (dec) displayUrl = trackPreviewUrl(URL.createObjectURL(dec));
+                    }
+                }
+            }
             // Browser TIDAK bisa render file RAW kamera (cr2/nef/arw/dst) secara
             // native sebagai <img>. Solusinya: ambil preview JPEG yang sudah
             // ter-embed di dalam file RAW-nya pakai exifr, lalu itu yang ditampilkan.
@@ -5701,7 +5917,7 @@ async function renderPreviewContent(url, ext, container, blob) {
             // sudah 'image/webp'), JANGAN ekstrak ulang — itu cover-nya sendiri sudah
             // valid untuk ditampilkan langsung. Ekstraksi exifr cuma perlu dilakukan
             // kalau blob yang dikirim memang masih file RAW mentah aslinya.
-            if (['cr2','nef','arw','dng','raw','rw2','orf','pef','srw','heic','heif'].includes(ext) && blob && blob.type !== 'image/webp') {
+            if (['cr2','nef','arw','dng','raw','rw2','orf','pef','srw'].includes(ext) && blob && blob.type !== 'image/webp') {
                 try {
                     const thumbData = await extractRawEmbeddedPreview(blob);
                     if (thumbData) {
