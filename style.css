@@ -4,30 +4,30 @@
     --primary-light: #ecfdf5;
     --primary-glow: rgba(5, 150, 105, 0.15);
     --accent: #10b981;
-    
+
     --bg-main: #f8fafc;
     --sidebar-bg: #ffffff;
     --surface-bg: #ffffff;
     --surface-subtle: #f1f5f9;
     --border-color: #e2e8f0;
     --border-hover: #cbd5e1;
-    
+
     --text-primary: #0f172a;
     --text-secondary: #64748b;
     --text-muted: #94a3b8;
-    
+
     --danger: #ef4444;
     --danger-light: #fef2f2;
     --success: #10b981;
     --success-light: #ecfdf5;
-    
+
     --header-height: 68px;
     --bottom-nav-height: 64px;
     --radius-sm: 12px;
     --radius-md: 16px;
     --radius-lg: 24px;
     --radius-full: 9999px;
-    
+
     --shadow-subtle: 0 2px 4px rgba(0, 0, 0, 0.03), 0 1px 2px rgba(0, 0, 0, 0.02);
     --shadow-card: 0 10px 30px -5px rgba(0, 0, 0, 0.05);
     --shadow-float: 0 12px 30px -4px rgba(5, 150, 105, 0.18), 0 6px 12px -3px rgba(0, 0, 0, 0.05);
@@ -80,25 +80,25 @@ body { background: var(--bg-main); color: var(--text-primary); height: 100vh; he
 
 .select-dropdown { appearance: none; -webkit-appearance: none; cursor: pointer; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2364748b'><path d='M7 10l5 5 5-5z'/></svg>"); background-repeat: no-repeat; background-position: right 14px center; background-size: 18px; padding-right: 42px; font-weight: 600; }
 
-.btn-primary { 
-    background: linear-gradient(135deg, var(--primary) 0%, #10b981 100%); 
-    color: #fff; 
-    border: 1px solid rgba(255,255,255,0.1); 
-    padding: 14px; 
-    width: 100%; 
-    border-radius: var(--radius-sm); 
-    font-size: 14px; 
-    font-weight: 700; 
-    letter-spacing: 0.5px; 
-    cursor: pointer; 
-    transition: all 0.2s ease; 
-    box-shadow: 0 4px 15px rgba(5, 150, 105, 0.25); 
-    display: flex; align-items: center; justify-content: center; gap: 8px; 
+.btn-primary {
+    background: linear-gradient(135deg, var(--primary) 0%, #10b981 100%);
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.1);
+    padding: 14px;
+    width: 100%;
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    box-shadow: 0 4px 15px rgba(5, 150, 105, 0.25);
+    display: flex; align-items: center; justify-content: center; gap: 8px;
 }
-.btn-primary:hover { 
-    background: linear-gradient(135deg, var(--primary-hover) 0%, var(--primary) 100%); 
-    transform: translateY(-2px); 
-    box-shadow: 0 6px 20px rgba(5, 150, 105, 0.35); 
+.btn-primary:hover {
+    background: linear-gradient(135deg, var(--primary-hover) 0%, var(--primary) 100%);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 20px rgba(5, 150, 105, 0.35);
 }
 .btn-primary:active { transform: translateY(0); }
 .btn-primary:disabled { opacity: 0.7; cursor: not-allowed; transform: none; box-shadow: none; }
@@ -133,11 +133,6 @@ main { flex: 1; background: linear-gradient(180deg, rgba(209, 250, 229, 0.4) 0%,
 
 .section-header { display: flex; justify-content: space-between; align-items: center; }
 .section-header h2 { font-size: 24px; font-weight: 800; color: #0f172a; letter-spacing: -0.02em; }
-/* PATCH: dulu breadcrumb pakai flex-wrap:wrap, jadi tiap masuk folder
-   lebih dalam nambah baris baru terus tinggi bar-nya makin membesar
-   sampai penuh layar. Sekarang dibikin satu baris yang bisa discroll
-   ke samping (kayak breadcrumb di Files app iOS/Android), dan otomatis
-   discroll ke folder paling akhir (yang lagi dibuka). */
 .breadcrumb { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--text-muted); margin-bottom: 4px; font-weight: 500; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; scrollbar-width: none; -ms-overflow-style: none; }
 .breadcrumb::-webkit-scrollbar { display: none; }
 .breadcrumb span { cursor: pointer; color: var(--primary); font-weight: 600; flex-shrink: 0; }
@@ -157,12 +152,6 @@ main { flex: 1; background: linear-gradient(180deg, rgba(209, 250, 229, 0.4) 0%,
 .folder-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
 
 .folder-card { background: rgba(255, 255, 255, 0.7); backdrop-filter: blur(8px); border: 1px solid rgba(226, 232, 240, 0.8); padding: 16px; border-radius: var(--radius-md); display: flex; align-items: center; gap: 14px; cursor: pointer; transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1); box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.02); animation: fadeSlideUp 0.4s ease-out forwards; position: relative; user-select: none; min-width: 0; }
-/* FIX: dulu kartu folder/file replay animasi masuk (fadeSlideUp) SETIAP KALI
-   halaman shared di-refresh oleh polling realtime (bukan cuma sekali di
-   awal), jadi kelihatan "naik-turun" tiap ada perubahan data. Kontainer
-   grid diberi class ini SAAT re-render realtime (bukan navigasi manual)
-   supaya animasinya tidak diulang -- lihat sharedIsRealtimeRefresh di
-   Script.js. */
 .folder-grid.no-entrance-anim .folder-card, .file-grid.no-entrance-anim .file-card { animation: none !important; }
 .folder-card:hover { border-color: var(--primary); background: #ffffff; transform: translateY(-4px) scale(1.01); box-shadow: 0 12px 24px -6px rgba(5, 150, 105, 0.12); }
 .folder-card.selected { border-color: var(--primary); background: var(--primary-light); box-shadow: 0 0 0 2px var(--primary-glow); }
@@ -209,26 +198,26 @@ main { flex: 1; background: linear-gradient(180deg, rgba(209, 250, 229, 0.4) 0%,
 .bottom-nav-item.active .material-symbols-rounded { font-variation-settings: 'FILL' 1; }
 
 /* MODALS */
-.modal { 
-    display: none; 
-    position: fixed; 
-    inset: 0; 
-    background: rgba(15, 23, 42, 0.5); 
+.modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.5);
     z-index: 9990;
-    align-items: center; 
-    justify-content: center; 
-    padding: 16px; 
-    backdrop-filter: blur(6px); 
-    -webkit-backdrop-filter: blur(6px); 
-    animation: fadeIn 0.2s ease-out; 
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    animation: fadeIn 0.2s ease-out;
 }
 
 .modal-content { background: #ffffff; width: 100%; max-width: 440px; border-radius: var(--radius-lg); padding: 28px; box-shadow: var(--shadow-modal); display: flex; flex-direction: column; }
 .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-.modal-header h3 { 
-    font-size: 16px; 
-    font-weight: 800; 
-    color: #0f172a; 
+.modal-header h3 {
+    font-size: 16px;
+    font-weight: 800;
+    color: #0f172a;
     white-space: normal;
     word-break: break-word;
     padding-right: 12px;
@@ -252,9 +241,6 @@ main { flex: 1; background: linear-gradient(180deg, rgba(209, 250, 229, 0.4) 0%,
 .progress-track { width: 100%; height: 8px; background: var(--surface-subtle); border-radius: 999px; overflow: hidden; }
 .progress-fill { width: 0%; height: 100%; background: var(--primary); border-radius: 999px; transition: width 0.2s ease; }
 
-/* SKELETON/SHIMMER SAAT UPLOAD BERLANGSUNG -- gradien bergerak di atas
-   progress-fill supaya terlihat "hidup" selagi menunggu, bukan cuma
-   batang polos. Class ini ditambah/dilepas dari JS (lihat startMultiUpload). */
 .progress-fill.is-uploading {
     background-image: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.35) 50%, transparent 100%);
     background-size: 60px 100%;
@@ -267,13 +253,9 @@ main { flex: 1; background: linear-gradient(180deg, rgba(209, 250, 229, 0.4) 0%,
     100% { background-position: calc(100% + 60px) 0; }
 }
 
-/* TRANSISI MORPH/FADE: dipakai saat sebuah container beralih dari state
-   loading/spinner ke konten pratinjau final, biar tidak "meloncat" kasar. */
 .fade-in-content { animation: fadeInContent 0.28s ease; }
 @keyframes fadeInContent { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
 
-/* KARTU ANTRIAN UPLOAD (gaya Google Drive) -- tiap file punya thumbnail/ikon
-   + nama + progress sendiri, bukan cuma 1 baris teks. */
 .upload-queue-card {
     display: flex; align-items: center; gap: 10px;
     padding: 8px;
@@ -282,13 +264,10 @@ main { flex: 1; background: linear-gradient(180deg, rgba(209, 250, 229, 0.4) 0%,
     max-height: 160px; overflow: hidden;
     transition: opacity .3s ease, max-height .32s ease, padding .32s ease, margin .32s ease;
 }
-/* FIX UI: file yang sudah selesai diupload hilang otomatis 1 detik kemudian
-   lewat animasi fade+collapse yang smooth (lihat scheduleRemoveQueueItem). */
 .upload-queue-card.uq-card-removing {
     opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; margin: 0;
     pointer-events: none;
 }
-/* File yang dibatalkan pengguna -- sedikit diredupkan, bukan dihapus. */
 .upload-queue-card.uq-cancelled { opacity: 0.55; }
 .uq-status-cancelled { color: var(--text-muted); }
 .upload-queue-thumb {
@@ -308,16 +287,16 @@ main { flex: 1; background: linear-gradient(180deg, rgba(209, 250, 229, 0.4) 0%,
 .uq-status-queued { color: var(--text-muted); }
 .progress-status { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-muted); margin-top: 8px; font-weight: 600; }
 
-.spinner { 
-    width: 48px; 
-    height: 48px; 
-    border: 4px solid transparent; 
+.spinner {
+    width: 48px;
+    height: 48px;
+    border: 4px solid transparent;
     border-top-color: #34d399;
     border-right-color: #059669;
     border-bottom-color: #0ea5e9;
     border-left-color: #38bdf8;
-    border-radius: 50%; 
-    animation: spin 0.8s linear infinite; 
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
 }
 .account-item { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-radius: var(--radius-sm); border: 1.5px solid var(--border-color); margin-bottom: 12px; cursor: pointer; transition: 0.15s; }
 .account-item:hover { background: var(--surface-subtle); }
@@ -339,7 +318,6 @@ main { flex: 1; background: linear-gradient(180deg, rgba(209, 250, 229, 0.4) 0%,
 .privacy-option-title { font-size: 13.5px; font-weight: 700; color: var(--text-primary); }
 .privacy-option-desc { font-size: 12px; color: var(--text-muted); margin-top:2px; }
 
-/* Autocomplete Styling */
 #share-user-search:focus { border-color: var(--primary); background: #ffffff; box-shadow: 0 0 0 4px var(--primary-glow); }
 .user-search-results {
     position: absolute; top: calc(100% + 4px); left: 0; right: 0;
@@ -362,7 +340,6 @@ main { flex: 1; background: linear-gradient(180deg, rgba(209, 250, 229, 0.4) 0%,
 .user-search-item .usr-name { font-size: 14px; font-weight: 700; color: var(--text-primary); }
 .user-search-item .usr-id { font-size: 11.5px; color: var(--text-muted); font-family: monospace; margin-top: 2px; }
 
-/* List Pengguna Terpilih */
 .allowed-user-row {
     display: flex; align-items: center; justify-content: space-between;
     padding: 10px 14px; border: 1px solid var(--border-color); border-radius: var(--radius-sm);
@@ -435,27 +412,24 @@ main { flex: 1; background: linear-gradient(180deg, rgba(209, 250, 229, 0.4) 0%,
     .toast.show { bottom: calc(var(--bottom-nav-height) + 20px); }
 }
 
-
-
-/* ===== PATCH: secure account/share + preview UX ===== */
 .password-toggle { position:absolute; right:10px; top:50%; transform:translateY(-50%); width:34px; height:34px; border:0; background:transparent; color:var(--text-muted); display:flex; align-items:center; justify-content:center; cursor:pointer; border-radius:8px; }
 .password-toggle:hover { background:var(--surface-subtle); color:var(--primary); }
-.preview-modal-content { 
-    width: min(96vw, 1100px); 
-    height: auto; /* Mengubah fixed height menjadi auto agar mengikuti isi */
-    max-height: min(92vh, 820px) !important; 
-    max-width: none !important; 
-    display: flex; 
-    flex-direction: column; 
+.preview-modal-content {
+    width: min(96vw, 1100px);
+    height: auto;
+    max-height: min(92vh, 820px) !important;
+    max-width: none !important;
+    display: flex;
+    flex-direction: column;
 }
-#preview-container { 
-    flex: 1; 
-    display: flex; 
-    justify-content: center; 
-    align-items: center; 
-    overflow: auto; 
-    min-height: 100px !important; /* Dikecilkan dari 320px agar box bisa menyusut */
-    position: relative; 
+#preview-container {
+    flex: 1;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: auto;
+    min-height: 100px !important;
+    position: relative;
 }
 .preview-media { max-width:100%; max-height:calc(92vh - 100px); object-fit:contain; border-radius:10px; }
 .preview-document { width:100%; height:calc(92vh - 100px); border:0; background:#fff; border-radius:10px; }
@@ -468,7 +442,6 @@ main { flex: 1; background: linear-gradient(180deg, rgba(209, 250, 229, 0.4) 0%,
 .preview-audio-wave { width:100%; height:90px; margin-bottom:14px; border-radius:12px; background:repeating-linear-gradient(90deg,rgba(255,255,255,.06) 0 3px,transparent 3px 8px); overflow:hidden; }
 .preview-progress { width:min(520px,90%); }
 
-/* ===== Custom Video Player (pengganti Plyr) ===== */
 .custom-video-player { position:relative; width:100%; max-height:calc(92vh - 100px); display:flex; align-items:center; justify-content:center; border-radius:10px; overflow:hidden; background:#000; }
 .custom-video-player video.preview-media { display:block; width:100%; max-height:calc(92vh - 100px); border-radius:0; cursor:pointer; }
 .video-center-btn { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:64px; height:64px; border-radius:50%; background:rgba(15,23,42,0.55); backdrop-filter:blur(2px); display:flex; align-items:center; justify-content:center; color:#fff; cursor:pointer; opacity:0; transition:opacity .2s, transform .15s; pointer-events:none; z-index:3; }
@@ -498,18 +471,14 @@ main { flex: 1; background: linear-gradient(180deg, rgba(209, 250, 229, 0.4) 0%,
     .video-volume-slider { width:46px; }
 }
 
-/* ===== PATCH: SECURITY (anti klik-kanan / anti-copy / anti-drag gambar) =====
-   Catatan: ini hanya deterrent (mempersulit user awam), bukan proteksi mutlak.
-   Tidak mengubah logic aplikasi apapun. */
 body, .file-card, .file-grid, .folder-grid, header, aside, main,
 .modal-content, .preview-media, img, svg {
     -webkit-user-select: none;
     -moz-user-select: none;
     -ms-user-select: none;
     user-select: none;
-    -webkit-touch-callout: none; /* cegah menu "Simpan Gambar" saat long-press di HP */
+    -webkit-touch-callout: none;
 }
-/* Input, textarea, dan teks yang memang harus bisa dipilih/disalin (misal ID share) tetap bisa */
 input, textarea, [contenteditable="true"], .share-link-plain, .usr-id {
     -webkit-user-select: text;
     -moz-user-select: text;
@@ -524,7 +493,6 @@ img, .preview-media {
     user-drag: none;
     pointer-events: auto;
 }
-/* Overlay peringatan saat DevTools terdeteksi terbuka */
 #devtools-warning {
     display: none; position: fixed; inset: 0; z-index: 99999;
     background: #0f172a; color: #fff; flex-direction: column;
