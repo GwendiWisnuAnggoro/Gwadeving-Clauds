@@ -2566,18 +2566,48 @@ function gpsBlockHTML_(o) {
         </div>
     </div>`;
 }
+function exifValToText_(v) {
+    if (v === null || v === undefined) return '';
+    if (v instanceof Date) return isNaN(v) ? '' : v.toLocaleString('id-ID');
+    if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(Math.round(v * 100000) / 100000);
+    if (typeof v === 'boolean') return v ? 'Ya' : 'Tidak';
+    if (typeof v === 'string') return v.length > 300 ? v.slice(0, 300) + '…' : v;
+    if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) {
+        const n = v.byteLength;
+        if (n > 32) return `[data biner ${formatBytes(n)}]`;
+        return Array.from(new Uint8Array(v.buffer || v, v.byteOffset || 0, n)).join(', ');
+    }
+    if (Array.isArray(v)) {
+        const t = v.map(x => exifValToText_(x)).join(', ');
+        return t.length > 300 ? t.slice(0, 300) + '…' : t;
+    }
+    try { const t = JSON.stringify(v); return t.length > 300 ? t.slice(0, 300) + '…' : t; } catch (e) { return String(v); }
+}
+function allExifListHTML_(o) {
+    const keys = Object.keys(o || {}).sort((a, b) => a.localeCompare(b));
+    let rows = '';
+    let n = 0;
+    keys.forEach(k => {
+        const t = exifValToText_(o[k]);
+        if (t === '') return;
+        n++;
+        rows += `<div style="display:flex; gap:10px; padding:6px 0; border-bottom:1px solid var(--border-color); font-size:12.5px;"><span style="flex:0 0 42%; color:var(--text-muted); overflow-wrap:anywhere;">${escapeHtml(k)}</span><b style="flex:1; min-width:0; overflow-wrap:anywhere; word-break:break-word; color:var(--text-primary);">${escapeHtml(t)}</b></div>`;
+    });
+    if (!n) return '';
+    return `<div style="margin-top:12px;"><div style="font-weight:800; color:var(--text-primary); margin-bottom:6px;">Semua Metadata (${n})</div><div style="max-height:260px; overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding-right:4px; border:1px solid var(--border-color); border-radius:12px; padding:2px 10px;">${rows}</div></div>`;
+}
 async function parseAndShowExif(urlOrBlob, container) {
     const exifrReady = await ensureExifrLoaded();
     if (!exifrReady || !window.exifr) { container.innerHTML = `<div style="margin-top:12px; font-size:12px; color:var(--text-muted);">Library EXIFR gagal dimuat (cek koneksi internet), coba buka lagi.</div>`; return; }
     try {
-        let output = await exifr.parse(urlOrBlob, { tiff: true, exif: true, gps: true, xmp: true, iptc: true, chunked: false });
+        let output = await exifr.parse(urlOrBlob, { tiff: true, ifd0: true, ifd1: true, exif: true, gps: true, interop: true, xmp: true, iptc: true, icc: true, jfif: true, ihdr: true, makerNote: true, userComment: true, mergeOutput: true, chunked: false });
         if (!hasGps_(output)) {
             try {
                 const g = await exifr.gps(urlOrBlob);
                 if (g && Number.isFinite(Number(g.latitude)) && Number.isFinite(Number(g.longitude))) output = Object.assign({}, output || {}, { latitude: g.latitude, longitude: g.longitude });
             } catch (e) {}
         }
-        if (output && (output.Make || output.Model || output.ISO || output.ExposureTime || output.FNumber || output.FocalLength || hasGps_(output))) {
+        if (output && (Object.keys(output).length > 0 || hasGps_(output))) {
             let html = `<div style="margin-top:16px; padding-top:16px; border-top:1px solid var(--border-color); font-size:13.5px;"><strong style="color:var(--text-primary); display:block; margin-bottom:10px;">Metadata Fotografi:</strong>`;
             if (output.Make || output.Model) {
                 const brand = output.Make || ''; const model = output.Model || '';
@@ -2589,6 +2619,7 @@ async function parseAndShowExif(urlOrBlob, container) {
             if (output.FNumber) html += `<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><span class="material-symbols-rounded" style="font-size:20px; color:var(--primary);">camera</span><span>Aperture: <b>f/${output.FNumber}</b></span></div>`;
             if (output.FocalLength) html += `<div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;"><span class="material-symbols-rounded" style="font-size:20px; color:var(--primary);">straighten</span><span>Focal Length: <b>${output.FocalLength}mm</b></span></div>`;
             if (hasGps_(output)) html += gpsBlockHTML_(output);
+            html += allExifListHTML_(output);
             html += `</div>`;
             container.innerHTML = html;
         } else { container.innerHTML = `<div style="margin-top:12px; font-size:12px; color:var(--text-muted);">Tidak ada metadata kamera pada file ini.</div>`; }
@@ -2883,33 +2914,86 @@ async function loadCardThumbnail(file, ext, containerId) {
         return applyThumbToContainer(fileUrlCache['thumb_' + file.id], ext, containerId);
     }
     try {
-        let fetchId = file.thumbId || null;
-        if (!fetchId && !['mp4', 'webm', 'mov', 'mkv'].includes(ext)) {
-            const res = await callGasAPI('get_chunks', { fileId: file.id, ownerId: currentOwnerId }).catch(() => null);
-            if (res && res.success && res.data.length > 0) fetchId = res.data[0].telegramFileId;
-        }
-        if (!fetchId) return;
-        const pathBlob = await fetchBinaryWithFallback(`${STORE_URL}/tg/getFile?file_id=${fetchId}`);
-        const pathText = await pathBlob.text();
-        const pathData = JSON.parse(pathText);
-        if (!pathData.result) return;
-        const url = `${STORE_URL}/tg/file/${pathData.result.file_path}`;
+        await thumbWhenVisible_(containerId);
+        const url = await thumbRun_(async () => {
+            let fetchId = file.thumbId || null;
+            if (!fetchId && !['mp4', 'webm', 'mov', 'mkv'].includes(ext)) {
+                const res = await callGasAPI('get_chunks', { fileId: file.id, ownerId: currentOwnerId }).catch(() => null);
+                if (res && res.success && res.data.length > 0) fetchId = res.data[0].telegramFileId;
+            }
+            return fetchId ? await getThumbUrl_(fetchId) : null;
+        });
+        if (!url) return;
         fileUrlCache['thumb_' + file.id] = url;
         applyThumbToContainer(url, ext, containerId);
     } catch (e) {}
+}
+
+// ===== Percepat thumbnail: hanya yang terlihat, dibatasi paralel, path dicache =====
+const _thumbQ_ = []; let _thumbActive_ = 0; const THUMB_MAX_PARALLEL_ = 6;
+function thumbRun_(fn) {
+    return new Promise((res, rej) => { _thumbQ_.push({ fn, res, rej }); thumbPump_(); });
+}
+function thumbPump_() {
+    while (_thumbActive_ < THUMB_MAX_PARALLEL_ && _thumbQ_.length) {
+        const j = _thumbQ_.shift(); _thumbActive_++;
+        j.fn().then(j.res, j.rej).finally(() => { _thumbActive_--; thumbPump_(); });
+    }
+}
+function thumbWhenVisible_(containerId) {
+    return new Promise(resolve => {
+        const el = document.getElementById(containerId);
+        if (!el || !('IntersectionObserver' in window)) return resolve();
+        const io = new IntersectionObserver(es => {
+            if (es.some(e => e.isIntersecting)) { io.disconnect(); resolve(); }
+        }, { rootMargin: '400px' });
+        io.observe(el);
+    });
+}
+async function getThumbUrl_(fetchId) {
+    const key = 'thp_' + fetchId;
+    try {
+        const c = JSON.parse(localStorage.getItem(key) || 'null');
+        if (c && c.p && Date.now() - c.t < 45 * 60000) return `${STORE_URL}/tg/file/${c.p}`;
+    } catch (e) {}
+    let path = null;
+    try {
+        const ac = new AbortController();
+        const tm = setTimeout(() => ac.abort(), 8000);
+        const r = await fetch(`${STORE_URL}/tg/getFile?file_id=${fetchId}`, { signal: ac.signal });
+        clearTimeout(tm);
+        if (r.ok) { const d = await r.json(); path = d && d.result && d.result.file_path; }
+    } catch (e) {}
+    if (!path) {
+        try {
+            const pathBlob = await fetchBinaryWithFallback(`${STORE_URL}/tg/getFile?file_id=${fetchId}`);
+            const d = JSON.parse(await pathBlob.text());
+            path = d && d.result && d.result.file_path;
+        } catch (e) {}
+    }
+    if (!path) return null;
+    try { localStorage.setItem(key, JSON.stringify({ p: path, t: Date.now() })); } catch (e) {}
+    return `${STORE_URL}/tg/file/${path}`;
 }
 function applyThumbToContainer(url, ext, containerId) {
     const container = document.getElementById(containerId); if (!container) return;
     const iconFallback = VIDEO_EXTENSIONS.has(ext) ? 'movie' : 'image';
     const onErrorAttr = `onerror="handleThumbLoadError(this, '${containerId}', '${iconFallback}')"`;
     if (VIDEO_EXTENSIONS.has(ext)) {
-        container.innerHTML = `<img src="${url}" style="width:100%; height:100%; object-fit:cover;" loading="lazy" ${onErrorAttr}><div class="video-play-overlay"><div class="play-badge"><span class="material-symbols-rounded">play_arrow</span></div></div>`;
+        container.innerHTML = `<img src="${url}" style="width:100%; height:100%; object-fit:cover;" decoding="async" ${onErrorAttr}><div class="video-play-overlay"><div class="play-badge"><span class="material-symbols-rounded">play_arrow</span></div></div>`;
     }
     else if (IMAGE_EXTENSIONS.has(ext)) {
-        container.innerHTML = `<img src="${url}" alt="Thumb" loading="lazy" ${onErrorAttr}>`;
+        container.innerHTML = `<img src="${url}" alt="Thumb" decoding="async" ${onErrorAttr}>`;
     }
 }
 function handleThumbLoadError(imgEl, containerId, iconName) {
+    try {
+        const p = String(imgEl.src).split('/tg/file/')[1];
+        if (p) Object.keys(localStorage).forEach(k => {
+            if (k.indexOf('thp_') !== 0) return;
+            try { if (JSON.parse(localStorage.getItem(k)).p === decodeURI(p)) localStorage.removeItem(k); } catch (e) {}
+        });
+    } catch (e) {}
     for (const key in fileUrlCache) { if (fileUrlCache[key] === imgEl.src) delete fileUrlCache[key]; }
     const container = document.getElementById(containerId); if (!container) return;
     container.innerHTML = `<span class="material-symbols-rounded" style="font-size:42px;">${iconName}</span>`;
@@ -3098,7 +3182,7 @@ function updateAggregateUploadUI() {
     const percent = totalBytes > 0 ? Math.min(100, (loadedBytes / totalBytes) * 100).toFixed(1) : 0;
     if (progressBar) progressBar.style.width = percent + '%';
     if (percentEl) percentEl.innerText = percent + '%';
-    if (fileNameText) fileNameText.innerText = `${doneCount}/${refList.length} berkas${errorCount ? ', ' + errorCount + ' gagal/dibatalkan' : ''}`;
+    if (fileNameText) fileNameText.innerText = `${doneCount}/${refList.length} selesai${errorCount ? ', ' + errorCount + ' gagal/dibatalkan' : ''}`;
 
     // Info realtime untuk user selama proses upload (pengganti pesan "Selesai!")
     const liveEl = document.getElementById('upload-status-text');
@@ -3112,22 +3196,12 @@ function updateAggregateUploadUI() {
             _aggSpeed_.t = now; _aggSpeed_.bytes = loadedBytes;
         }
         const waiting = refList.some(it => it.status === 'queued' || it.status === 'uploading');
+        if (waiting) measurePing_();
         if (!waiting) {
-            liveEl.innerText = errorCount ? `${errorCount} berkas gagal/dibatalkan` : '';
+            liveEl.innerText = '';
         } else {
-            const active = refList.filter(it => it.status === 'uploading');
-            const parts = [];
-            if (loadedBytes <= 0 && active.length) {
-                parts.push((active[0].statusText || 'Menyiapkan...').replace(/^\[\d+\/\d+\]\s*/, ''));
-            } else {
-                parts.push(`Mengunggah ${active.length || 1} berkas`);
-                parts.push(`${formatBytes(loadedBytes)} / ${formatBytes(totalBytes)}`);
-                if (_aggSpeed_.bps > 0) {
-                    parts.push(`${formatBytes(_aggSpeed_.bps)}/s`);
-                    const eta = Math.max(0, (totalBytes - loadedBytes) / _aggSpeed_.bps);
-                    if (isFinite(eta)) parts.push(`sisa ${Math.floor(eta / 60) > 0 ? Math.floor(eta / 60) + 'm ' : ''}${Math.floor(eta % 60)}s`);
-                }
-            }
+            const parts = [`Ping ${_pingMs_ != null ? _pingMs_ + ' ms' : '-'}`];
+            parts.push(`${formatBytes(_aggSpeed_.bps > 0 ? _aggSpeed_.bps : 0)}/s`);
             liveEl.innerText = parts.join(' • ');
         }
     }
@@ -3337,26 +3411,29 @@ function setQueueItemThumb_(item, blob) {
     renderUploadQueue();
 }
 
-// Warna garis loading upload: hijau muda di atas track abu gelap supaya kontras.
+// Jalur abu tipis di bawah loading upload (penanda panjang maksimal), tanpa bayangan.
 (function injectUploadBarStyles_() {
     const st = document.createElement('style');
     st.textContent = `
         #upload-progress-box .progress-track, .upload-queue-card .progress-track {
-            background: rgba(100,116,139,.38) !important;
-            border-radius: 999px; overflow: hidden;
-            box-shadow: inset 0 0 0 1px rgba(100,116,139,.35);
-        }
-        #upload-progress-box .progress-track { height: 8px !important; }
-        .upload-queue-card .progress-track { height: 7px !important; }
-        #upload-progress-bar, .upload-queue-card .progress-fill {
-            background: linear-gradient(90deg, #4ade80, #86efac) !important;
-            box-shadow: 0 0 8px rgba(74,222,128,.6);
-            border-radius: 999px;
-            transition: width .25s ease;
+            background: linear-gradient(rgba(148,163,184,.22), rgba(148,163,184,.22)) bottom / 100% 1px no-repeat;
         }
     `;
     document.head.appendChild(st);
 })();
+
+// Ping ke Worker, diperbarui tiap ~3 detik selama upload.
+let _pingMs_ = null, _pingBusy_ = false, _pingAt_ = 0;
+async function measurePing_() {
+    if (_pingBusy_ || Date.now() - _pingAt_ < 3000) return;
+    _pingBusy_ = true; _pingAt_ = Date.now();
+    try {
+        const t0 = performance.now();
+        await fetch(STORE_URL + '/?ping=' + Date.now(), { method: 'GET', mode: 'no-cors', cache: 'no-store' });
+        _pingMs_ = Math.round(performance.now() - t0);
+    } catch (e) { _pingMs_ = null; }
+    _pingBusy_ = false;
+}
 
 let _aggSpeed_ = { t: 0, bytes: 0, bps: 0 };
 
@@ -6267,11 +6344,8 @@ async function loadSharedCardThumbnail(file, ext, containerId, shareId, viewerUi
             if (res && res.success && res.data && res.data.length > 0) fetchId = res.data[0].telegramFileId;
         }
         if (!fetchId) return;
-        const pathBlob = await fetchBinaryWithFallback(`${STORE_URL}/tg/getFile?file_id=${fetchId}`);
-        const pathText = await pathBlob.text();
-        const pathData = JSON.parse(pathText);
-        if (!pathData.result) return;
-        const url = `${STORE_URL}/tg/file/${pathData.result.file_path}`;
+        const url = await getThumbUrl_(fetchId);
+        if (!url) return;
         applyThumbToContainer(url, ext, containerId);
     } catch (e) {}
 }
