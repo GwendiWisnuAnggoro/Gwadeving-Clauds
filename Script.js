@@ -1,7 +1,3 @@
-// ====================================================
-// KONFIGURASI CLOUDFLARE WORKER & STREAMING
-// ====================================================
-
 // Masukkan URL Cloudflare Worker Anda di sini (boleh 1 atau lebih untuk Load Balancing)
 const WORKER_POOL = [
     "https://misty-leaf-5857.ssmerpa.workers.dev",  "https://gwadevproxy.gwendirafa15.workers.dev"
@@ -10,40 +6,27 @@ const WORKER_POOL = [
 // Password rahasia untuk Worker (Sama seperti yang di kode Cloudflare)
 const WORKER_PASSWORD = "GwadevingSuperSecret2026";
 
-// Fungsi untuk memilih Worker secara acak agar tidak membebani 1 server
 function getRandomWorker() {
     return WORKER_POOL[Math.floor(Math.random() * WORKER_POOL.length)];
 }
 
-// Fungsi untuk mengambil URL biner langsung dari Telegram
 async function getDirectTelegramUrls(chunksMeta, signal) {
     const urls = [];
     for (let i = 0; i < chunksMeta.length; i++) {
         if (signal && signal.aborted) throw new Error("Dibatalkan oleh pengguna");
         const chunk = chunksMeta[i];
-        
-        // Ambil path asli dari bot
+
         const pathBlob = await fetchBinaryWithFallback(`${STORE_URL}/tg/getFile?file_id=${chunk.telegramFileId}`, null, signal);
         const pathText = await pathBlob.text();
         const pathData = JSON.parse(pathText);
-        
+
         if (!pathData.ok) throw new Error("Gagal resolusi jalur Telegram");
         urls.push(`${STORE_URL}/tg/file/${pathData.result.file_path}`);
     }
     return urls;
 }
 
-
-
-// ==========================================
-// SISTEM ANTI-2-BARIS: potong teks/nama panjang jadi 1 baris + "..."
-// (title="" tetap dipasang di elemen terkait supaya nama lengkap tetap
-// bisa dibaca lewat tooltip saat hover, dan breadcrumb tetap bisa discroll
-// ke samping seperti sebelumnya).
-// ==========================================
 (function injectTextTruncationStyles() {
-    // Nama panjang: tampil 1 baris dibatasi lebar kartunya (ada "..."), dan BISA DIGESER
-    // kiri/kanan dengan jari/mouse untuk membaca nama lengkapnya. Tidak pernah melebarkan halaman.
     const css = `
         html { overflow-x: hidden; max-width: 100%; }
         .file-title-text, .folder-name, .usr-name, .shared-owner-label,
@@ -112,13 +95,6 @@ async function getDirectTelegramUrls(chunksMeta, signal) {
     document.head.appendChild(styleTag);
 })();
 
-// ==========================================
-// HIGHLIGHT SEMENTARA UNTUK KARTU FILE TARGET
-// ==========================================
-// Dipakai saat pengguna diarahkan ke sebuah file (mis. dari link share yang
-// ternyata file miliknya sendiri): bukan langsung membuka preview, tapi
-// discroll ke kartunya di tab Berkas lalu diberi kedip/highlight tipis
-// SEMENTARA saja (beberapa detik), bukan permanen.
 (function injectHighlightFlashStyle() {
     const css = `
         @keyframes fileCardHighlightFlash {
@@ -141,15 +117,11 @@ async function getDirectTelegramUrls(chunksMeta, signal) {
     document.head.appendChild(styleTag);
 })();
 
-// ==========================================
-// TOAST NOTIFICATION LOGIC
-// ==========================================
 let toastTimeout;
 function showToast(message, isError = false) {
     const toast = document.getElementById('toast-notification');
     const icon = document.getElementById('toast-icon');
     document.getElementById('toast-message').innerText = message;
-    // Tombol X di semua notifikasi (sukses maupun error) untuk menutupnya langsung
     const closeBtn = document.getElementById('toast-close-btn');
     if (closeBtn && !closeBtn._wired) {
         closeBtn._wired = true;
@@ -159,9 +131,6 @@ function showToast(message, isError = false) {
     if (isError) { toast.classList.add('error'); toast.classList.remove('success'); icon.innerText = 'error'; }
     else { toast.classList.remove('error'); toast.classList.add('success'); icon.innerText = 'check_circle'; }
 
-    // PATCH: tombol Copy khusus toast error -- biar pesan error lengkap
-    // (yang sering kepotong secara visual) bisa disalin persis tanpa perlu
-    // buka DevTools/inspect. Dibuat sekali lalu dipakai ulang tiap toast.
     let copyBtn = document.getElementById('toast-copy-btn');
     if (isError) {
         if (!copyBtn) {
@@ -170,7 +139,7 @@ function showToast(message, isError = false) {
             copyBtn.type = 'button';
             copyBtn.innerText = 'Copy';
             copyBtn.style.cssText = 'margin-left:10px;padding:4px 10px;font-size:12px;line-height:1.2;border:1px solid currentColor;border-radius:6px;background:transparent;color:inherit;cursor:pointer;flex-shrink:0;opacity:0.9;';
-            toast.insertBefore(copyBtn, document.getElementById('toast-close-btn')); // Copy di kiri, X tetap paling kanan
+            toast.insertBefore(copyBtn, document.getElementById('toast-close-btn'));
         }
         copyBtn.style.display = 'inline-block';
         copyBtn.innerText = 'Copy';
@@ -181,7 +150,6 @@ function showToast(message, isError = false) {
                 if (navigator.clipboard && window.isSecureContext) {
                     await navigator.clipboard.writeText(textToCopy);
                 } else {
-                    // Fallback kalau Clipboard API tidak tersedia (mis. konteks non-HTTPS)
                     const ta = document.createElement('textarea');
                     ta.value = textToCopy;
                     ta.style.position = 'fixed'; ta.style.opacity = '0';
@@ -203,13 +171,9 @@ function showToast(message, isError = false) {
 
     toast.classList.add('show');
     clearTimeout(toastTimeout);
-    // Toast error dikasih waktu lebih lama supaya sempat ditekan tombol Copy-nya
     toastTimeout = setTimeout(() => { toast.classList.remove('show'); }, isError ? 8000 : 3500);
 }
 
-// ==========================================
-// PWA SETUP
-// ==========================================
 let deferredPrompt;
 window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
@@ -221,7 +185,6 @@ function triggerPwaInstall() {
 }
 function closePwaPrompt() { document.getElementById('pwa-floating-prompt').style.display = 'none'; }
 
-// Scroll Dinamis Document File
 function enableNativeZoom() {
     const vp = document.querySelector('meta[name="viewport"]');
     if (vp) vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes');
@@ -231,14 +194,6 @@ function disableNativeZoom() {
     if (vp) vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
 }
 
-// ==========================================
-// CONFIG & STATE
-// ==========================================
-// PATCH: dulu cuma 1 URL Apps Script. Sekarang jadi ARRAY supaya bisa nambah
-// endpoint GAS cadangan (idealnya dari akun Google terpisah, biar dapat jatah
-// kuota harian sendiri-sendiri) -- kalau endpoint pertama timeout/limit/gagal,
-// otomatis coba endpoint berikutnya, jumlahnya bebas berapa saja.
-// ====== DAFTAR AKUN GAS — isi manual ======
 // url = URL deployment (berakhiran /exec). Baris dengan url kosong dilewati.
 // Jangan tulis email/password di sini, file ini bisa dibaca publik.
 const AKUN_GAS = [
@@ -248,17 +203,9 @@ const AKUN_GAS = [
 ];
 
 const STORE_URL = String("https://gwadeving-store.gwendikawaitta.workers.dev").trim().replace(/\/+$/, ""); // isi URL Worker DI DALAM tanda kutip "", contoh https://gwadeving-store.xxx.workers.dev (garis miring di akhir otomatis dibuang)
-console.info('[Gwadeving] build v25 | STORE_URL =', STORE_URL);
+console.info('[Gwadeving] build v28 | STORE_URL =', STORE_URL);
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
 const GAS_API_KEY = "GwadevingProduction";
-// PATCH: dulu cuma 1 spreadsheet (SPREADSHEET_ID). Sekarang jadi ARRAY supaya
-// bisa nambah spreadsheet cadangan lain kalau yang utama kena limit Google
-// (baik limit baca/gviz, maupun limit ukuran spreadsheet). Data dari SEMUA
-// spreadsheet di array ini akan dibaca & digabung otomatis saat app dibuka.
-// Cara nambah: tinggal tempel ID spreadsheet baru di array ini (ID = bagian
-// setelah /d/ di URL spreadsheet-nya). Spreadsheet baru WAJIB punya struktur
-// tab yang sama persis (DB_01/DB_02/DB_03/DB_05) seperti spreadsheet utama.
-const SPREADSHEET_IDS = ['telegram']; // penanda saja, spreadsheet tidak dipakai
 const REALTIME_POLL_MS = 1000;
 // token bot upload dipindah ke secret Worker (BOT_TOKEN)
 const TELEGRAM_CHAT_ID = "-1004301320276";
@@ -286,18 +233,12 @@ let preShareUser = '';
 let previewObjectUrls = new Set();
 let selectedFolderPaths = new Set();
 let moveTargetMode = '';
-let clipboardItem = null; // { type: 'file'|'folder', id/path, label }
+let clipboardItem = null;
 let uploadQueue = [];
-let uploadQueueSeq = 0; // ID unik tiap item antrian (qid) -- dipakai untuk update kartu progress per-file
-// Snapshot stabil dari file yang sedang benar-benar diproses worker pool saat
-// upload jalan (lihat startMultiUpload). Dipakai HANYA untuk menghitung total
-// aggregate progress -- terpisah dari uploadQueue supaya penghapusan otomatis
-// file yang sudah "Selesai" (scheduleRemoveQueueItem) tidak bikin total salah.
+let uploadQueueSeq = 0;
 let uploadDispatchList = [];
-let activeUploadXhrs = new Set(); // FIX: dulu cuma 1 xhr aktif (currentActiveXhr) karena upload sekuensial;
-                                  // sekarang beberapa file bisa upload BERSAMAAN jadi butuh Set biar
-                                  // tombol batal (closeUploadModal) bisa abort SEMUA xhr yang lagi jalan.
-const MAX_CONCURRENT_UPLOADS = 3; // berapa file yang boleh diupload bersamaan; sisanya otomatis antri
+let activeUploadXhrs = new Set();
+const MAX_CONCURRENT_UPLOADS = 3;
 let editingTargetAccount = null;
 let isUploadCancelled = false;
 let lastUploadFailureMessage = null;
@@ -308,58 +249,28 @@ let realtimePollTimer = null;
 let realtimePollBusy = false;
 let lastDataSignature = null;
 let lastSharedSignature = null;
-// ID file yang lagi "ditunggu" untuk di-scroll+highlight begitu kartunya
-// selesai dirender di tab Berkas (dipakai oleh goToFileAndHighlight()).
 let pendingHighlightFileId = null;
 
-// Share modal state
 let shareCtx = { itemId: '', itemType: '', privacy: 'private', allowedUsers: [], shareId: null, linkRole: 'view' };
 let shareUserSearchTimer = null;
 
-// Upload-lewat-share state (dipakai saat viewer dengan akses Edit meng-upload file ke folder yang dibagikan)
 let sharedUploadActive = false;
 let sharedUploadFabRole = 'view';
 let sharedUploadShareId = null;
 let sharedUploadViewerUid = '';
 
-// Shared public-view state
 let pendingShareCode = null;
-let sharedDeepParams_ = { d: '', p: '', f: '' }; // target khusus di bawah root share (dari link folder/file)
+let sharedDeepParams_ = { d: '', p: '', f: '' };
 let pendingShareResolved = null;
 let sharedViewerUid = '';
 let sharedIsOwnerView = false;
-// Peran (view/edit) untuk share tipe FILE tunggal (bukan folder) -- dipakai
-// untuk menampilkan tombol "Ganti Nama" di halaman file yang dibagikan.
 let sharedFileShareRole = 'view';
 let sharedRootItem = null;
 let sharedCurrentPath = '';
-// FIX: dipakai renderSharedFolderBody() untuk tahu apakah pemanggilan ini
-// adalah re-render REALTIME (dari tick polling, saat data berubah) atau
-// navigasi manual/pembukaan awal -- supaya animasi masuk kartu cuma
-// diputar sekali di awal, bukan tiap kali data di-refresh.
 let sharedIsRealtimeRefresh = false;
 let sharedHasRenderedOnce = false;
-// Sama seperti sharedIsRealtimeRefresh di atas, tapi untuk halaman drive
-// milik sendiri (lihat renderUI() & realtimePollTick).
 let isOwnRealtimeRefresh = false;
-// FIX BUG "STUCK SAAT RENAME/PRIVASI DIUBAH SAAT SEDANG DIBUKA": posisi
-// browsing di dalam folder share disimpan sebagai SEGMEN NAMA relatif dari
-// root (bukan path absolut). Path absolut basi kalau root/leluhurnya
-// di-rename dari perangkat lain -- segmen nama relatif tidak, karena root
-// selalu dihitung ulang segar tiap kali (lihat navigateSharedTo & polling).
 let sharedPathSegments = [];
-// FIX BUG "PINDAH FOLDER SENDIRI": tick polling (berjalan tiap ~1 detik di
-// latar belakang) dan navigasi manual (klik folder/breadcrumb) sama-sama
-// melakukan beberapa await berurutan sebelum akhirnya memanggil
-// renderSharedFolderBody(). Kalau user KLIK PINDAH FOLDER LAGI sementara
-// tick lama itu masih di tengah jalan, tick lama itu bisa saja BARU selesai
-// belakangan dan menimpa balik tampilan ke folder LAMA -- kelihatan seperti
-// "pindah folder sendiri". Counter ini dinaikkan tiap kali ada navigasi
-// BARU (manual maupun otomatis mundur ke root); setiap alur async (tick
-// polling & navigateSharedTo) menyimpan nilainya di awal, dan sebelum
-// benar2 me-render hasil akhirnya, dicek dulu apakah counter ini masih
-// sama -- kalau sudah berubah (ada navigasi lain yang lebih baru), hasil
-// yang basi itu dibuang begitu saja, tidak jadi dirender.
 let sharedNavEpoch = 0;
 let sharedPollTimer = null;
 let sharedLoginPromptDismissed = false;
@@ -369,7 +280,6 @@ let sharedIsSelecting = false;
 let sharedContentsCache = { subfolders: [], files: [] };
 let sharedCurrentFolderName = '';
 let sharedDownloadCancelled = false;
-const SHARE_POLL_INTERVAL_MS = 1000;
 
 let globalAbortController = null;
 let currentActiveXhr = null;
@@ -379,46 +289,19 @@ let currentPreviewIndex = -1;
 let sharedPreviewQueue = [];
 let currentSharedPreviewIndex = -1;
 
-// ==========================================
-// FIX: ANTI CACHE-BASI GVIZ
-// ==========================================
-// Root cause 2 bug: "rename folder sempat kedeteksi hilang" dan "ubah privasi
-// share gak nempel di halaman shared". Keduanya sama-sama gara-gara data
-// dibaca lewat endpoint gviz (fetchRawSheets -> docs.google.com/.../gviz/tq),
-// yang punya cache internal di sisi Google (BUKAN cache browser -- parameter
-// "_=Date.now()" di URL-nya gak ngaruh ke ini) selama puluhan detik setelah
-// ada tulisan baru ke Sheet. Jadi begitu kita habis nulis (rename/ubah privasi),
-// polling berikutnya yang baca via gviz masih dapat snapshot LAMA dan menimpa
-// tampilan yang tadinya sudah benar (bikin folder "hilang" sesaat / privasi
-// balik seperti semula) -- sampai cache gviz-nya sendiri kedaluwarsa.
-//
-// Solusi: begitu ada aksi tulis, tandai "masa tenang" beberapa detik. Selama
-// masa tenang itu, jangan percaya hasil gviz -- pakai jalur GAS langsung
-// (callGasAPI / callGasAPIFetch) yang selalu baca data ter-update, walau
-// sedikit lebih lambat/berat. Ditandai per-scope (per ownerId untuk data
-// sendiri, per shareId untuk halaman share) dan disimpan di localStorage
-// supaya juga kepakai lintas tab/lintas reload (kasus "halaman shared" biasanya
-// dibuka di tab/reload terpisah dari tempat privasinya diubah).
-const GVIZ_COOLDOWN_MS = 5000; // Cache gviz Google umumnya kedaluwarsa < 1 menit
+const WRITE_COOLDOWN_MS = 5000;
 function markRecentWrite(scopeKey) {
     if (!scopeKey) return;
-    try { localStorage.setItem('gviz_cooldown_' + scopeKey, String(Date.now())); } catch (e) {}
+    try { localStorage.setItem('write_cooldown_' + scopeKey, String(Date.now())); } catch (e) {}
 }
-function isInGvizCooldown(scopeKey) {
+function isInWriteCooldown(scopeKey) {
     if (!scopeKey) return false;
     try {
-        const t = parseInt(localStorage.getItem('gviz_cooldown_' + scopeKey) || '0', 10);
-        return (Date.now() - t) < GVIZ_COOLDOWN_MS;
+        const t = parseInt(localStorage.getItem('write_cooldown_' + scopeKey) || '0', 10);
+        return (Date.now() - t) < WRITE_COOLDOWN_MS;
     } catch (e) { return false; }
 }
 
-// ==========================================
-// VERIFIKASI SETELAH TULIS (rename file/folder, pemilik & shared)
-// ==========================================
-// Server dianggap "sukses" HANYA kalau data barunya benar2 terbaca balik dari
-// server (jalur GAS live, bukan gviz yang bisa basi). Selama verifikasi
-// loading tetap tampil; kalau sampai habis percobaan datanya belum sesuai,
-// hasilnya dianggap GAGAL (tidak ada klaim sukses palsu).
 async function verifyOwnerData_(checkFn, maxTry = 6, delayMs = 800) {
     let last = null;
     for (let i = 0; i < maxTry; i++) {
@@ -448,25 +331,8 @@ async function verifySharedData_(shareId, viewerUid, subPath, checkFn, maxTry = 
     return { ok: false, res: last };
 }
 
-// ==========================================
-// AKSES EFEKTIF ITEM DI DALAM FOLDER SHARED
-// ==========================================
-// Folder/file di dalam folder yang dibagikan bisa punya pengaturan privasi
-// SENDIRI (single). Aturan: item hanya tampil kalau viewer lolos di SEMUA
-// level (folder utama + tiap folder perantara + item itu sendiri), dan
-// perannya = yang paling ketat di antara semuanya (mis. utama Edit tapi
-// item itu Lihat -> viewer cuma bisa Lihat). Pemilik selalu lolos penuh.
-// CATATAN: ini hanya penyaring tampilan; penegakan sebenarnya tetap harus
-// ada di backend (GAS) pada setiap action shared_*/get_chunks.
-// ==========================================
-// ID FOLDER: share folder hanya berlaku untuk folder yang ID-nya SAMA. Folder baru
-// dengan path yang sama persis dengan folder lama (yang ada di sampah) punya ID
-// berbeda, jadi tidak mewarisi share/privasi folder lama.
-// Data lama tanpa ID tetap dianggap cocok (kompatibel mundur).
-// ==========================================
 function folderIdMapOf_(raw) {
     if (raw.__fid) return raw.__fid;
-    // kunci owner|path -> Set ID folder aktif di path itu (bisa >1 kalau path ganda hasil pemulihan sampah)
     const m = new Map();
     (raw.folderRows || []).forEach(r => {
         const o = String(r[1] || '').trim(), pth = String(r[0] || '').trim();
@@ -478,7 +344,6 @@ function folderIdMapOf_(raw) {
     try { Object.defineProperty(raw, '__fid', { value: m, enumerable: false, writable: true, configurable: true }); } catch (e) {}
     return m;
 }
-// true = baris share ini berlaku untuk salah satu folder aktif di path-nya (atau tidak bisa dipastikan -> biarkan).
 function shareRowMatchesFolder_(raw, row) {
     if (String(row[2] || '').trim().toLowerCase() !== 'folder') return true;
     const sid = String(row[10] || '').trim();
@@ -492,7 +357,7 @@ function sharedBuildAccessIndex_(raw, ownerId) {
     const folderRows = new Map(), fileRows = new Map();
     (raw.sharesRows || []).forEach(r => {
         if (String(r[3] || '').trim() !== ownerId) return;
-        if (!shareRowMatchesFolder_(raw, r)) return; // share milik folder lama -> abaikan
+        if (!shareRowMatchesFolder_(raw, r)) return;
         const t = String(r[2] || '').trim().toLowerCase();
         const id = String(r[1] || '').trim();
         if (t === 'folder') folderRows.set(id.toLowerCase(), r);
@@ -514,8 +379,6 @@ function sharedEvalRow_(row, viewerUid, ownerId) {
     return { ok: true, role: String(row[9] || 'view').trim() === 'edit' ? 'edit' : 'view' };
 }
 function sharedMinRole_(a, b) { return (a === 'edit' && b === 'edit') ? 'edit' : 'view'; }
-// Akses efektif ke folder `path` (di bawah rootPath). Root tidak dievaluasi
-// ulang di sini (sudah dievaluasi pemanggil -> rootRole).
 function sharedEffectiveFolderAccess_(idx, rootPath, rootRole, path, viewerUid) {
     let role = rootRole;
     const rootLower = rootPath.toLowerCase();
@@ -540,8 +403,6 @@ function sharedEffectiveFileAccess_(idx, rootPath, rootRole, fileId, fileFolder,
     if (!ev.ok) return { ok: false, role: 'view' };
     return { ok: true, role: sharedMinRole_(fa.role, ev.role) };
 }
-// Foto isi folder level 1 di bawah `path`: lowerName -> {name, ids[]} (dipakai
-// untuk mendeteksi folder yang di-RENAME pemilik, supaya posisi viewer ikut).
 function sharedSnapshotChildren_(raw, ownerId, allFolders, path) {
     const base = path.toLowerCase() + '/';
     const kids = {};
@@ -552,7 +413,7 @@ function sharedSnapshotChildren_(raw, ownerId, allFolders, path) {
             if (seg && !kids[seg.toLowerCase()]) kids[seg.toLowerCase()] = { name: seg, ids: [] };
         }
     });
-    raw.sheet1Rows.forEach(r => {
+    raw.fileRows.forEach(r => {
         if (String(r[8] || '').trim() !== ownerId) return;
         const ff = String(r[4] || '').trim(); if (!ff || ff === '#*null*#') return;
         const fl = ff.toLowerCase(); if (!fl.startsWith(base)) return;
@@ -580,32 +441,18 @@ function sharedDetectRename_(prevSnap, curSnap, seg) {
 }
 let sharedLevelSnapshots = [];
 
-// ==========================================
-// ANTI-XSS: escape untuk konteks string JS di dalam atribut onclick="fn('...')".
-// escapeHtml() SAJA TIDAK CUKUP di konteks ini (browser men-decode &#39; jadi '
-// sebelum JS dijalankan -> bisa keluar dari string). jsStr() mengubah semua
-// karakter selain huruf/angka/spasi/titik/minus jadi \uXXXX, yang aman
-// ditaruh di atribut HTML maupun literal string JS.
-// ==========================================
 function jsStr(s) {
     return String(s == null ? '' : s).replace(/[^A-Za-z0-9 .\-]/g, c => '\\u' + ('0000' + c.charCodeAt(0).toString(16)).slice(-4));
 }
-// Kode share dari URL (?share=...) hanya boleh alfanumerik -- cegah reflected XSS lewat link.
 function isValidShareCode_(c) { return /^[A-Za-z0-9]{4,32}$/.test(String(c || '')); }
 
-// ID unik per panggilan logis ke GAS. Dipakai ulang di semua percobaan ulang
-// supaya server tidak mengeksekusi request yang sama 2x (idempotensi).
 function newReqId_() { return 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
 
-// ==========================================
-// DETEKSI KONEKSI + JEDA/LANJUT UPLOAD
-// ==========================================
 function isNetworkishError_(e) {
     const m = String((e && e.message) || e || '');
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
     return /Koneksi terputus|Failed to fetch|NetworkError|Load failed|network|HTTP (429|5\d\d)/i.test(m);
 }
-// PATCH: deteksi dini STORE_URL kosong/salah supaya tidak muncul 405 atau loop percobaan ulang.
 function storeUrlProblem_() {
     const u = String(STORE_URL || '').trim();
     if (!u) return 'STORE_URL di Script.js masih kosong. Isi dengan URL Worker (https://....workers.dev) lalu upload ulang web.';
@@ -617,14 +464,12 @@ async function probeConnection_() {
     try {
         const ac = new AbortController();
         const t = setTimeout(() => ac.abort(), 5000);
-        // PATCH: cek ke STORE_URL (Worker yang benar-benar dipakai upload), bukan Worker lama.
         const target = STORE_URL ? STORE_URL.replace(/\/$/, '') : getRandomWorker();
         await fetch(target + '/?ping=' + Date.now(), { method: 'GET', mode: 'no-cors', cache: 'no-store', signal: ac.signal });
         clearTimeout(t);
         return true;
     } catch (e) { return false; }
 }
-// Tunggu sampai koneksi benar2 pulih. Return true = pulih, false = dibatalkan/timeout.
 async function waitForConnection_(shouldAbort, maxWaitMs = 20 * 60 * 1000) {
     const start = Date.now();
     while (!shouldAbort() && (Date.now() - start) < maxWaitMs) {
@@ -637,7 +482,6 @@ async function waitForConnection_(shouldAbort, maxWaitMs = 20 * 60 * 1000) {
     return false;
 }
 
-
 document.addEventListener('DOMContentLoaded', async () => {
     loadAccountsFromStorage();
     startTimeWatchers_();
@@ -645,7 +489,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     const urlParams = new URLSearchParams(window.location.search);
     const shareCode = urlParams.get('share');
     if (shareCode) {
-        // Link khusus folder/file di dalam share: ?share=KODE&d=ID_FOLDER (atau &p=PATH) &f=ID_FILE
         const okId = /^[A-Za-z0-9_\-]+$/;
         const d = urlParams.get('d') || '', f = urlParams.get('f') || '', pth = urlParams.get('p') || '';
         sharedDeepParams_ = {
@@ -658,8 +501,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     await bootNormalApp();
 });
-
-
 
 async function bootNormalApp() {
     if (accountsList.length > 0) {
@@ -708,9 +549,6 @@ function closeLoginView() {
     else { document.getElementById('app-layout').style.display = accountsList.length > 0 ? 'flex' : 'none'; }
 }
 
-// ==========================================
-// CUSTOM ALERTS & CONFIRMS
-// ==========================================
 let confirmActionCallback = null;
 function showConfirm(message, title = "Konfirmasi", onConfirm) {
     document.getElementById('confirm-title').innerText = title;
@@ -744,9 +582,6 @@ function abortGlobalLoading() {
     showToast("Operasi dibatalkan oleh pengguna.", true);
 }
 
-// ==========================================
-// AUTH & ENCRYPTION SYSTEM
-// ==========================================
 function switchAuthView(viewId) {
     document.querySelectorAll('.auth-section').forEach(el => el.classList.remove('active'));
     document.getElementById(viewId).classList.add('active');
@@ -812,9 +647,6 @@ async function login(afterLoginCallback) {
     } finally { btn.disabled = false; btn.innerHTML = originalText; }
 }
 
-// ===== Nama + format dipisah =====
-// Nama panjang bisa digeser, format file (.mp4, .pdf, dll) ditaruh terpisah di kanan sehingga
-// tidak pernah terpotong/tertimpa. pre/post = teks tetap di kiri/kanan (mis. Bagikan "...").
 function nameExtHTML_(name, ext, pre, post) {
     name = String(name == null ? '' : name);
     ext = String(ext || '').toLowerCase();
@@ -838,11 +670,8 @@ function setNameExt_(el, name, ext, pre, post) {
     el.title = (pre || '') + full + (post || '');
 }
 
-// ===== Aturan nama akun =====
-// Boleh: huruf apa pun (termasuk aksara/bahasa lain), angka, SPASI, titik, garis bawah, strip.
-// Tidak boleh: karakter spesial seperti @ # $ % & * / \ < > dll. Panjang bebas.
 const NAMA_AKUN_RE_ = /^[\p{L}\p{M}\p{N} _.\-]+$/u;
-function rapikanNama_(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); } // spasi ganda -> satu, buang spasi di tepi
+function rapikanNama_(v) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); }
 function cekNamaAkun_(u) {
     if (!u) return 'Nama wajib diisi.';
     if (!/[\p{L}\p{N}]/u.test(u)) return 'Nama harus mengandung minimal satu huruf atau angka.';
@@ -854,8 +683,6 @@ async function registerAccount() {
     const p = document.getElementById('reg-password').value.trim();
     const btn = document.getElementById('btn-register');
     if (!u || !p) return showToast("Semua kolom wajib diisi.", true);
-    // FIX #5: validasi format di client (server tetap validasi ulang -- ini cuma
-    // supaya user langsung dapat feedback tanpa perlu roundtrip ke server dulu).
     { const errNama = cekNamaAkun_(u); if (errNama) return showToast(errNama, true); }
 
     const originalText = btn.innerHTML;
@@ -933,12 +760,6 @@ async function switchAccount(acc) {
         stateArray = { active: [], trash: [], folders: [] };
         selectedFileIds.clear(); selectedFolderPaths.clear();
         lastDataSignature = null;
-        // FIX: dulu currentTab/currentPath dibiarkan APA ADANYA saat pindah
-        // akun -- kalau sebelumnya sedang berada di dalam sebuah folder,
-        // path folder itu (milik akun LAMA) ikut kebawa ke akun baru. Karena
-        // folder dengan path itu hampir pasti tidak ada di akun baru, hasilnya
-        // tampilan "nyangkut" kosong di lokasi yang tidak pernah ada. Sekarang
-        // dipaksa reset ke Beranda (root) setiap kali pindah akun.
         currentTab = 'home'; currentPath = '';
         document.getElementById('search-input').value = '';
         ['home', 'files', 'folders', 'trash'].forEach(t => {
@@ -1013,9 +834,6 @@ function logoutCurrent() {
     if (accountsList.length > 0) switchAccount(getActiveStoredAccount()); else location.reload();
 }
 
-// ==========================================
-// CORE APP FUNCTIONS
-// ==========================================
 function toggleSidebar() {
     document.getElementById('app-sidebar').classList.toggle('open');
     document.getElementById('sidebar-backdrop').classList.toggle('open');
@@ -1089,10 +907,7 @@ async function fetchWithRetryRaw(url, { retries = 2, timeoutMs = 60000, onProgre
 }
 
 async function fetchBinaryWithFallback(url, onProgress, signal) {
-    url = String(url).replace(/^(https?:\/\/[^\/]+)\/{2,}/, '$1/'); // jaga-jaga: buang // ganda setelah domain
-    // PATCH v10: URL milik Worker sendiri (STORE_URL) sudah mengirim header CORS, jadi diambil
-    // LANGSUNG. Dulu semua URL dilempar dulu ke proxy lama (Worker 1/2, corsproxy.io, allorigins)
-    // yang sekarang menolak (401/403/CORS) dan membuang waktu + kuota Worker.
+    url = String(url).replace(/^(https?:\/\/[^\/]+)\/{2,}/, '$1/');
     if (STORE_URL && String(url).startsWith(STORE_URL.replace(/\/$/, '') + '/')) {
         return await fetchWithRetryRaw(url, { retries: 3, timeoutMs: 60000, onProgress, signal });
     }
@@ -1120,11 +935,6 @@ async function reconstructFileParts(chunksMeta, onOverallProgress, signal) {
     return parts;
 }
 
-// ==========================================
-// PATCH: pemanggil GAS 1 endpoint tunggal (dipakai internal oleh wrapper
-// fallback di bawah). Sama persis seperti versi lama, cuma URL-nya sekarang
-// jadi parameter, bukan konstanta tetap.
-// ==========================================
 function callGasAPIOnce_(gasUrl, action, payload) {
     return new Promise((resolve) => {
         payload.action = action; payload.apiKey = GAS_API_KEY; pakaiToken_(payload);
@@ -1132,7 +942,7 @@ function callGasAPIOnce_(gasUrl, action, payload) {
         let isResolved = false;
         const timeoutId = setTimeout(() => {
             if (!isResolved) { isResolved = true; delete window[callbackName]; resolve({ success: false, message: "Koneksi terputus, server sedang sibuk. Coba lagi nanti.", networkError: true }); }
-        }, 30000); // antrean di server bisa menahan request sesaat -- beri waktu lebih lega
+        }, 30000);
         window[callbackName] = function (data) { if (isResolved) return; isResolved = true; clearTimeout(timeoutId); delete window[callbackName]; segarkan_(action, data); resolve(data); };
         const script = document.createElement('script');
         script.src = `${gasUrl}?callback=${callbackName}&data=${encodeURIComponent(JSON.stringify(payload))}`;
@@ -1141,27 +951,19 @@ function callGasAPIOnce_(gasUrl, action, payload) {
     });
 }
 
-// Coba SEMUA endpoint di APP_SCRIPT_URLS berurutan. Pindah ke endpoint
-// berikutnya HANYA kalau kegagalannya bersifat koneksi/limit/timeout
-// (networkError:true) -- bukan kegagalan logika bisnis biasa (misal
-// "Username sudah terdaftar!"), supaya pesan error yang relevan tetap
-// sampai ke user apa adanya, bukan malah disembunyikan oleh percobaan ulang.
-// Bergiliran: pakai 1 GAS terus; pindah ke berikutnya hanya kalau error/limit.
-// Besoknya (24 jam) kembali ke GAS pertama. Data tetap sama karena tersimpan bersama.
 let gasAktif_ = { i: 0, t: 0 };
 try { gasAktif_ = JSON.parse(localStorage.getItem('gwadeving_gas')) || gasAktif_; } catch (e) {}
 function gasOrder_() {
     if (Date.now() - gasAktif_.t > 864e5) gasAktif_ = { i: 0, t: 0 };
     const n = gasAktif_.i % (APP_SCRIPT_URLS.length || 1);
-    return APP_SCRIPT_URLS.slice(n).concat(APP_SCRIPT_URLS.slice(0, n)).slice(0, 4); // maks 4 cadangan per putaran
+    return APP_SCRIPT_URLS.slice(n).concat(APP_SCRIPT_URLS.slice(0, n)).slice(0, 4);
 }
 function gasGagal_(url) {
     const at = APP_SCRIPT_URLS.indexOf(url);
-    if (!navigator.onLine || at !== gasAktif_.i % APP_SCRIPT_URLS.length) return; // HP offline / sudah dipindah
+    if (!navigator.onLine || at !== gasAktif_.i % APP_SCRIPT_URLS.length) return;
     gasAktif_ = { i: (at + 1) % APP_SCRIPT_URLS.length, t: gasAktif_.t || Date.now() };
     try { localStorage.setItem('gwadeving_gas', JSON.stringify(gasAktif_)); } catch (e) {}
 }
-// ====== Sesi login & data dari Worker (hanya milik sendiri, hanya yang berubah) ======
 function baca_(k, d) { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } }
 function tulis_(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 const token_ = baca_('gwadeving_token', {});
@@ -1175,7 +977,7 @@ function segarkan_(action, res) {
     if (!['get_all_data', 'get_chunks', 'resolve_share', 'login', 'verify_account', 'search_users', 'get_share', 'get_share_viewers', 'get_shared_with_me'].includes(action)) versiLive_++;
 }
 let sharedKeSaya_ = [];
-const gudang_ = {}; // per cakupan: { v: versi terakhir, rows: { key: [tabel, baris] }, live }
+const gudang_ = {};
 function tarik_(uid, share) {
     const nama = share ? 's:' + share + ':' + (uid || '') : 'u:' + uid;
     const g = gudang_[nama] || (gudang_[nama] = (!share && baca_('gwadeving_data_' + uid, null)) || { v: 0, rows: {} });
@@ -1197,7 +999,6 @@ function tarik_(uid, share) {
         }).catch(() => null).finally(() => { delete g.proses; });
     return g.proses;
 }
-const KOLOM_SANDI_ = { DB_01: [0,1,2,3,4,5,6,7,8], DB_02: [0,1,2,3,4,5,6,7,8,9], DB_03: [0,1,3], DB_05: [0,1,2,3,4,5,6,9,10] };
 async function bacaWorker_(action, p) {
     if (!STORE_URL || !['read_db', 'get_all_data', 'get_chunks', 'get_shared_with_me', 'search_users'].includes(action) || p.shareId) return null;
     if (action === 'search_users') {
@@ -1220,10 +1021,7 @@ async function bacaWorker_(action, p) {
         delete tabel.DB_07;
         if (action === 'read_db') sharedKeSaya_ = keSaya;
         if (action === 'get_shared_with_me') return { success: true, items: keSaya };
-        if (action === 'read_db') { // bentuk tersandi yang dibaca kode lama
-            for (const t in tabel) tabel[t] = tabel[t].map(r => r.map((x, i) => KOLOM_SANDI_[t].includes(i) ? encField(x) : x));
-            return { success: true, data: tabel };
-        }
+        if (action === 'read_db') return { success: true, data: tabel };
         const milik = (t, col) => tabel[t].filter(r => r[col] === p.ownerId);
         const file = r => ({ id: r[0], name: r[1], originalName: r[2], format: r[3], folder: r[4], size: Number(r[5]) || 0, thumbId: r[6] });
         if (action === 'get_chunks') {
@@ -1237,7 +1035,6 @@ async function bacaWorker_(action, p) {
         } };
     } catch (e) { return null; }
 }
-// ====== Sinyal perubahan: WebSocket, hanya untuk akun yang sedang dilihat ======
 let versiLive_ = 1, liveOk_ = false, jedaSambung_ = 2000, ws_ = null;
 const akun_ = [], sudahSegar_ = {};
 function pantauAkun_(uid) {
@@ -1258,15 +1055,12 @@ function sambungLive_() {
         jedaSambung_ = Math.min(jedaSambung_ * 2, 60000);
     };
 }
-// cek sambungan tiap menit (dijawab otomatis, Worker tetap tidur); tidak dijawab = sambung ulang
 let pong_ = 0;
 setInterval(() => {
     if (!ws_ || ws_.readyState !== 1) return;
     if (Date.now() - pong_ > 150000) { liveOk_ = false; sambungLive_(); }
     else ws_.send('ping');
 }, 60000);
-// PATCH: HP sering membekukan WebSocket saat tab di latar belakang -> begitu tab aktif lagi
-// / online kembali, paksa ambil data terbaru dan sambungkan ulang sinyal realtime.
 function segeraSegar_() {
     versiLive_++;
     if (!ws_ || ws_.readyState > 1) { jedaSambung_ = 2000; sambungLive_(); }
@@ -1281,12 +1075,6 @@ function perluSegar_(kunci) {
     sudahSegar_[kunci] = { v: versiLive_, t: Date.now() };
     return true;
 }
-// ==========================================
-// PATCH SESI: kalau GAS membalas perluLogin (token hilang/tidak cocok), coba login
-// ulang diam-diam memakai akun tersimpan lalu ulangi request SEKALI. Kalau gagal,
-// token lama dibuang dan pengguna diminta login ulang (upload yang berjalan tidak
-// diputus paksa).
-// ==========================================
 let sesiUlangProses_ = null;
 function sesiUlang_(uid) {
     if (sesiUlangProses_) return sesiUlangProses_;
@@ -1320,21 +1108,18 @@ async function saveMetadataViaForm(payload, action = "save_metadata") { return d
 async function callGasAPIInner_(action, payload = {}) {
     const cepat = await bacaWorker_(action, payload);
     if (cepat) return cepat;
-    payload = { ...payload, reqId: payload.reqId || newReqId_() }; // sama di semua percobaan ulang
-    // FIX #4: sebelum benar-benar dianggap error, ulangi seluruh siklus endpoint
-    // sampai 3x total (dengan jeda singkat) -- baru kalau SEMUA percobaan gagal
-    // karena masalah koneksi/limit, hasil error itu diteruskan ke pemanggil.
+    payload = { ...payload, reqId: payload.reqId || newReqId_() };
     let lastResult = { success: false, message: "Tidak ada endpoint GAS yang terpasang.", networkError: true };
     for (let round = 0; round < 3; round++) {
         for (const [i, gasUrl] of gasOrder_().entries()) {
             lastResult = await callGasAPIOnce_(gasUrl, action, { ...payload });
-            if (!lastResult.networkError) return lastResult; // sukses ATAU gagal karena alasan bisnis -> berhenti di sini
+            if (!lastResult.networkError) return lastResult;
             gasGagal_(gasUrl);
             console.warn(`[Gwadeving] Endpoint GAS #${i + 1} gagal/limit, coba endpoint berikutnya...`);
         }
         if (round < 2) await sleep(600 * (round + 1));
     }
-    return lastResult; // semua endpoint & semua percobaan ulang gagal
+    return lastResult;
 }
 
 async function callGasAPIFetchOnce_(gasUrl, action, payload) {
@@ -1352,7 +1137,6 @@ async function callGasAPIFetchInner_(action, payload = {}) {
     const cepat = await bacaWorker_(action, payload);
     if (cepat) return cepat;
     payload = { ...payload, reqId: payload.reqId || newReqId_() };
-    // FIX #4: sama seperti callGasAPI -- coba ulang sampai 3x siklus dulu.
     let lastResult = { success: false, message: "Tidak ada endpoint GAS yang terpasang.", networkError: true };
     for (let round = 0; round < 3; round++) {
         for (const [i, gasUrl] of gasOrder_().entries()) {
@@ -1366,22 +1150,6 @@ async function callGasAPIFetchInner_(action, payload = {}) {
     return lastResult;
 }
 
-// ==========================================
-// PATCH: dulu pakai form + iframe tersembunyi yang cuma "percaya" request
-// sukses begitu iframe-nya kelar loading (padahal itu juga tetap kelar
-// loading walau GAS-nya error/limit -- gak bisa dibedain). Sekarang pakai
-// fetch POST biasa (field 'payload', SAMA seperti yang dibaca index.gs lewat
-// e.parameter.payload) supaya respons aslinya bisa dibaca, dan endpoint bisa
-// di-fallback kalau salah satu limit/gagal -- sama seperti callGasAPI.
-// ==========================================
-// CATATAN: sempat dicoba ganti ke XMLHttpRequest di sini untuk menghindari
-// GAS yang kadang kehilangan body POST saat redirect 302 -> GET. Ternyata
-// itu malah bikin REGRESI LEBIH PARAH: upload jadi macet/stuck di 100% di
-// banyak perangkat (terutama Safari/iPhone). Dikembalikan ke fetch() biasa;
-// kasus "gagal palsu" (data sebenarnya tersimpan tapi responsnya dianggap
-// gagal) sekarang ditangani lewat verifikasi get_chunks di pemanggilnya
-// (lihat uploadOneFileWorker/fungsi penyimpanan metadata) sebagai jaring
-// pengaman, tanpa mengubah jalur utama yang sudah terbukti jalan.
 async function saveMetadataOnce_(gasUrl, action, payload) {
     payload.action = action; payload.apiKey = GAS_API_KEY; pakaiToken_(payload);
     try {
@@ -1395,7 +1163,6 @@ async function saveMetadataOnce_(gasUrl, action, payload) {
 
 async function saveMetadataViaFormInner_(payload, action = "save_metadata") {
     payload = { ...payload, reqId: payload.reqId || newReqId_() };
-    // FIX #4: retry penuh sampai 3x siklus sebelum dianggap gagal permanen.
     let lastResult = { success: false, message: "Tidak ada endpoint GAS yang terpasang.", networkError: true };
     for (let round = 0; round < 3; round++) {
         for (const [i, gasUrl] of gasOrder_().entries()) {
@@ -1409,208 +1176,32 @@ async function saveMetadataViaFormInner_(payload, action = "save_metadata") {
     return lastResult;
 }
 
-// ==========================================
-// ENKRIPSI DATA SENSITIF (harus SAMA PERSIS dengan CRYPTO_KEY di index.gs)
-// Dipakai untuk mendekripsi kolom name/originalName/thumbId/chunksJSON yang
-// dibaca langsung dari spreadsheet (gviz), supaya data mentah di spreadsheet
-// tidak bisa dibaca sembarang orang meski sheet-nya terbuka/published.
-// ==========================================
-const CRYPTO_KEY = "TeleCloud$3cur3P@ss2026";
-
-function encField(str) {
-    if (!str) return '';
-    try {
-        const encodedURI = encodeURIComponent(String(str));
-        let bin = '';
-        for (let i = 0; i < encodedURI.length; i++) {
-            bin += String.fromCharCode(encodedURI.charCodeAt(i) ^ CRYPTO_KEY.charCodeAt(i % CRYPTO_KEY.length));
-        }
-        return btoa(bin);
-    } catch(e) { return String(str); }
+let tablesPending_ = null;
+function loadTables_() {
+    if (!tablesPending_) {
+        tablesPending_ = callGasAPIFetch('read_db').finally(() => { setTimeout(() => { tablesPending_ = null; }, 0); });
+    }
+    return tablesPending_.then(res => {
+        if (!res.success) throw new Error(res.message || 'Gagal membaca database');
+        return res.data;
+    });
 }
 
-function decField(str) {
-    if (!str) return '';
-    try {
-        const bin = atob(String(str));
-        let decodedURI = '';
-        for (let i = 0; i < bin.length; i++) {
-            decodedURI += String.fromCharCode(bin.charCodeAt(i) ^ CRYPTO_KEY.charCodeAt(i % CRYPTO_KEY.length));
-        }
-        try {
-            return decodeURIComponent(decodedURI);
-        } catch(err) {
-            // Fallback keamanan jika membaca file lama yang belum pakai standar baru
-            const kb = new TextEncoder().encode(CRYPTO_KEY);
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) ^ kb[i % kb.length];
-            return new TextDecoder('utf-8').decode(bytes);
-        }
-    } catch(e) { return String(str); } 
-}
-
-// ==========================================
-// BACA DARI SPREADSHEET (gviz)
-// ==========================================
-// FIX #4: bungkus gvizFetchSheet dengan retry (2x percobaan ulang) sebelum
-// benar-benar melempar error ke pemanggil (fetchRawSheets).
-async function gvizFetchSheetWithRetry_(sheetName, spreadsheetId, retries = 3) {
+async function fetchRawData_(retries = 3) {
     let lastErr;
     for (let i = 0; i < retries; i++) {
-        try { return await gvizFetchSheet(sheetName, spreadsheetId); }
-        catch (e) { lastErr = e; if (i < retries - 1) await sleep(500 * (i + 1)); }
+        try {
+            const t = await loadTables_();
+            const toFileRow = (r, cols) => { const c = r.slice(0, cols); c[5] = Number(c[5]) || 0; return c; };
+            return {
+                fileRows: (t.DB_01 || []).map(r => toFileRow(r, 9)),
+                trashRows: (t.DB_02 || []).map(r => toFileRow(r, 10)),
+                folderRows: t.DB_03 || [],
+                sharesRows: t.DB_05 || []
+            };
+        } catch (e) { lastErr = e; if (i < retries - 1) await sleep(500 * (i + 1)); }
     }
     throw lastErr;
-}
-// Database sekarang CSV di Telegram, dibaca lewat GAS. 4 tabel = 1 request.
-let tgDbPending_ = null;
-function gvizFetchSheet(sheetName) {
-    if (!tgDbPending_) {
-        tgDbPending_ = callGasAPIFetch('read_db').finally(() => { setTimeout(() => { tgDbPending_ = null; }, 0); });
-    }
-    return tgDbPending_.then(res => {
-        if (!res.success) throw new Error(res.message || 'Gagal membaca database');
-        return res.data[sheetName] || [];
-    });
-}
-
-// ==========================================
-// PATCH: REKONSTRUKSI FIELD PANJANG YANG MELEBIHI BATAS 1 CELL
-// Google Sheets punya batas ~50.000 karakter per cell. Field seperti
-// chunksJSON (daftar potongan file di Telegram) bisa melebihi itu untuk
-// file besar yang kepecah jadi sangat banyak chunk. Konvensinya: kalau nilai
-// di 1 cell "kepenggal", cell itu diakhiri penanda OVERFLOW_MARKER, dan
-// sisanya disambung di kolom-kolom berikutnya (mulai index 9) pada baris
-// yang sama, masing-masing juga diakhiri marker KECUALI potongan terakhir.
-// PENTING: ini baru sisi BACA (front-end). Sisi TULIS (Google Apps Script /
-// index.gs, yang memutuskan kapan harus memecah nilai panjang saat nyimpan)
-// belum ikut di-update di sini karena file index.gs belum pernah dikirim ke
-// saya -- kirim file itu kalau mau bagian tulisnya ikut dibuatkan.
-// Field pendek (nama file dkk) 100% tidak terpengaruh/tetap seperti biasa,
-// karena tidak akan pernah diakhiri marker ini.
-// ==========================================
-const OVERFLOW_MARKER = '§OVERFLOW§';
-function reassembleLongField_(row, baseIndex, overflowStartIndex = 9) {
-    let value = (row[baseIndex] !== undefined && row[baseIndex] !== null) ? String(row[baseIndex]) : '';
-    if (!value.endsWith(OVERFLOW_MARKER)) return value; // muat penuh di 1 cell, tidak ada sambungan
-    value = value.slice(0, -OVERFLOW_MARKER.length);
-    let i = overflowStartIndex;
-    while (row[i] !== undefined && row[i] !== null && row[i] !== '') {
-        const part = String(row[i]);
-        if (part.endsWith(OVERFLOW_MARKER)) { value += part.slice(0, -OVERFLOW_MARKER.length); i++; }
-        else { value += part; break; }
-    }
-    return value;
-}
-
-function decryptFileRows_(rows, overflowStartIndex = 9) {
-    // FIX #6: backend sekarang mengenkripsi SEMUA kolom (bukan cuma
-    // name/originalName/thumbId/chunksJSON seperti sebelumnya) -- jadi
-    // kolom id(0)/format(3)/folder(4)/size(5)/ownerId(overflowStartIndex-1)
-    // ikut didekripsi di sini juga, supaya semua kode lain yang membaca
-    // raw.sheet1Rows/raw.trashRows tetap menerima data PLAINTEXT seperti biasa.
-    // Kolom 8 dipakai ownerId di data aktif (overflowStartIndex=9), kolom 9
-    // dipakai ownerId di data Trash (overflowStartIndex=10, karena ada kolom
-    // tambahan "expire" di index 8 yang juga sudah terenkripsi).
-    const ownerIdIndex = overflowStartIndex - 1;
-    return rows.map(r => {
-        const copy = r.slice();
-        if (copy.length > 0) copy[0] = decField(copy[0]);
-        if (copy.length > 1) copy[1] = decField(reassembleLongField_(copy, 1, overflowStartIndex));
-        if (copy.length > 2) copy[2] = decField(reassembleLongField_(copy, 2, overflowStartIndex));
-        if (copy.length > 3) copy[3] = decField(copy[3]);
-        if (copy.length > 4) copy[4] = decField(copy[4]);
-        if (copy.length > 5) copy[5] = Number(decField(copy[5])) || 0;
-        if (copy.length > 6) copy[6] = decField(reassembleLongField_(copy, 6, overflowStartIndex));
-        if (copy.length > 7) copy[7] = decField(reassembleLongField_(copy, 7, overflowStartIndex));
-        if (overflowStartIndex === 10 && copy.length > 8) copy[8] = decField(copy[8]); // expire (khusus Trash)
-        if (copy.length > ownerIdIndex) copy[ownerIdIndex] = decField(copy[ownerIdIndex]);
-        // Kolom overflow (index >= overflowStartIndex) sudah "menyatu" ke kolom 1/2/6/7
-        // lewat reassembleLongField_ -- potong supaya bentuk baris balik konsisten (9/10 kolom).
-        return copy.slice(0, overflowStartIndex);
-    });
-}
-
-// FIX #6: DB_03 (folder) sekarang juga terenkripsi penuh -- path (0) & ownerId (1).
-// Kolom 2 (createdDate) sudah terenkripsi sejak awal tapi tidak dipakai di client, dibiarkan.
-function decryptFolderRows_(rows) {
-    return rows.map(r => {
-        const copy = r.slice();
-        if (copy.length > 0) copy[0] = decField(copy[0]);
-        if (copy.length > 1) copy[1] = decField(copy[1]);
-        if (copy.length > 3) copy[3] = decField(copy[3]); // ID folder
-        return copy;
-    });
-}
-
-// FIX #6: DB_05 (share) sekarang juga terenkripsi penuh: shareId(0), itemId(1),
-// itemType(2), ownerId(3), ownerName(4), privacy(5), allowedUsersJSON(6), linkRole(9).
-// Kolom 7/8 (createdAt/updatedAt) sudah terenkripsi sejak awal & tidak dipakai client.
-function decryptShareRows_(rows) {
-    return rows.map(r => {
-        const copy = r.slice();
-        [0, 1, 2, 3, 4, 5, 6, 9, 10].forEach(idx => { if (copy.length > idx) copy[idx] = decField(copy[idx]); }); // 10 = ID folder pemilik share
-        return copy;
-    });
-}
-
-// PATCH: sebelumnya cuma baca 1 spreadsheet. Sekarang loop semua ID di
-// SPREADSHEET_IDS secara paralel, lalu gabung hasilnya jadi satu data
-// terpadu -- jadi walau datanya "terpencar" di beberapa spreadsheet (karena
-// yang lama kena limit lalu ditambah spreadsheet baru), tetap tampil normal
-// seolah satu sumber. Kalau salah satu spreadsheet gagal dibaca (limit/error/
-// belum ada), yang itu dilewati saja, TIDAK bikin semuanya ikut gagal.
-async function fetchRawSheets() {
-    const results = await Promise.allSettled(SPREADSHEET_IDS.map(async (id) => {
-        const [sheet1Rows, trashRows, folderRows, sharesRows] = await Promise.all([
-            gvizFetchSheetWithRetry_('DB_01', id),
-            gvizFetchSheetWithRetry_('DB_02', id),
-            gvizFetchSheetWithRetry_('DB_03', id),
-            gvizFetchSheetWithRetry_('DB_05', id)
-        ]);
-        return { sheet1Rows, trashRows, folderRows, sharesRows, id };
-    }));
-
-    const merged = { sheet1Rows: [], trashRows: [], folderRows: [], sharesRows: [] };
-    results.forEach((r) => {
-        if (r.status === 'fulfilled') {
-            merged.sheet1Rows.push(...r.value.sheet1Rows);
-            merged.trashRows.push(...r.value.trashRows);
-            merged.folderRows.push(...r.value.folderRows);
-            merged.sharesRows.push(...r.value.sharesRows);
-        } else {
-            console.warn('[Gwadeving] Satu spreadsheet gagal dibaca, dilewati:', r.reason);
-        }
-    });
-    if (results.every(r => r.status === 'rejected')) {
-        throw new Error('Semua spreadsheet gagal dibaca (cek koneksi / semua kena limit sekaligus).');
-    }
-
-    // Dedup berdasarkan ID baris (kolom index 0) jaga-jaga kalau suatu saat ada
-    // ID yang sama kebetulan muncul di lebih dari satu spreadsheet.
-    const dedupById = (rows) => {
-        const map = new Map();
-        for (const row of rows) { const id = String(row[0]); if (!map.has(id)) map.set(id, row); }
-        return Array.from(map.values());
-    };
-
-    return {
-        sheet1Rows: decryptFileRows_(dedupById(merged.sheet1Rows), 9),
-        trashRows: decryptFileRows_(dedupById(merged.trashRows), 10),
-        folderRows: decryptFolderRows_(dedupById(merged.folderRows)),
-        sharesRows: decryptShareRows_(dedupById(merged.sharesRows))
-    };
-}
-
-
-// Ambil metadata chunks (Telegram file id) langsung dari data mentah (gviz) yang
-// sudah didekripsi, tanpa perlu memanggil backend GAS -> hemat kuota GAS untuk
-// preview/unduh berkas di halaman share.
-function getChunksFromRaw_(raw, fileId, ownerId) {
-    if (!raw || !raw.sheet1Rows) return null;
-    const row = raw.sheet1Rows.find(r => String(r[0]) === String(fileId) && String(r[8]) === String(ownerId));
-    if (!row || !row[7]) return null;
-    try { return JSON.parse(row[7]); } catch (e) { return null; }
 }
 
 function buildStateArrayFromRaw(raw, ownerId) {
@@ -1630,7 +1221,7 @@ function buildStateArrayFromRaw(raw, ownerId) {
         if (exact) return exact;
 
         let currentParent = isFile ? itemFolder : (itemId.lastIndexOf('/') !== -1 ? itemId.substring(0, itemId.lastIndexOf('/')) : null);
-        
+
         while (currentParent && currentParent !== '#*null*#') {
             const parentShare = exactShareMap.get(currentParent + '_folder');
             if (parentShare) {
@@ -1643,40 +1234,40 @@ function buildStateArrayFromRaw(raw, ownerId) {
         return { shareId: null, privacy: 'private', allowedUsers: '[]', isInherited: false };
     }
 
-    for (const row of raw.folderRows) { 
-        if (String(row[1]) === String(ownerId)) { 
+    for (const row of raw.folderRows) {
+        if (String(row[1]) === String(ownerId)) {
             const sInfo = getEffectiveShare(row[0], null, false);
-            folderMap.set(row[0], { path: row[0], owner: row[1], id: row[3] || '', created: row[2] || '', shareInfo: sInfo }); 
-        } 
+            folderMap.set(row[0], { path: row[0], owner: row[1], id: row[3] || '', created: row[2] || '', shareInfo: sInfo });
+        }
     }
-    
-    for (const row of raw.sheet1Rows) { 
-        if (String(row[8]) === String(ownerId)) { 
+
+    for (const row of raw.fileRows) {
+        if (String(row[8]) === String(ownerId)) {
             const sInfo = getEffectiveShare(row[0], row[4], true);
-            activeMap.set(row[0], { id: row[0], name: row[1], originalName: row[2], format: row[3], folder: row[4], size: row[5], thumbId: row[6], shareInfo: sInfo }); 
-        } 
+            activeMap.set(row[0], { id: row[0], name: row[1], originalName: row[2], format: row[3], folder: row[4], size: row[5], thumbId: row[6], shareInfo: sInfo });
+        }
     }
-    
-    for (const row of raw.trashRows) { 
-        if (String(row[9]) === String(ownerId)) { 
-            trashMap.set(row[0], { id: row[0], name: row[1], originalName: row[2], format: row[3], folder: row[4], size: row[5], thumbId: row[6], expire: row[8] }); 
-        } 
+
+    for (const row of raw.trashRows) {
+        if (String(row[9]) === String(ownerId)) {
+            trashMap.set(row[0], { id: row[0], name: row[1], originalName: row[2], format: row[3], folder: row[4], size: row[5], thumbId: row[6], expire: row[8] });
+        }
     }
     return { active: Array.from(activeMap.values()), trash: Array.from(trashMap.values()), folders: Array.from(folderMap.values()) };
 }
 
-function resolveItemNameClient(sheet1Rows, folderRows, itemId, itemType, ownerId) {
+function resolveItemNameClient(fileRows, folderRows, itemId, itemType, ownerId) {
     if (itemType === 'file') {
-        for (const row of sheet1Rows) { if (row[0] === itemId && String(row[8]) === ownerId) return row[1]; }
+        for (const row of fileRows) { if (row[0] === itemId && String(row[8]) === ownerId) return row[1]; }
         return null;
     }
     for (const row of folderRows) { if (row[0] === itemId && String(row[1]) === ownerId) return itemId.split('/').pop(); }
-    for (const row of sheet1Rows) { if (String(row[8]) === ownerId && row[4] && (row[4] === itemId || String(row[4]).indexOf(itemId + '/') === 0)) return itemId.split('/').pop(); }
+    for (const row of fileRows) { if (String(row[8]) === ownerId && row[4] && (row[4] === itemId || String(row[4]).indexOf(itemId + '/') === 0)) return itemId.split('/').pop(); }
     return null;
 }
 
 function buildSharedWithMeFromRaw(raw, uid) {
-    if (STORE_URL) return sharedKeSaya_.filter(it => it.itemType === 'folder'); // sudah dicatat Worker
+    if (STORE_URL) return sharedKeSaya_.filter(it => it.itemType === 'folder');
     const results = [];
     for (const row of raw.sharesRows) {
         if (row[5] !== 'restricted' || row[2] !== 'folder') continue;
@@ -1685,7 +1276,7 @@ function buildSharedWithMeFromRaw(raw, uid) {
         try { allowed = JSON.parse(row[6] || '[]'); } catch (e) { continue; }
         if (!allowed.some(u => u.uid === uid)) continue;
         const itemId = row[1], ownerId = String(row[3]);
-        const itemName = resolveItemNameClient(raw.sheet1Rows, raw.folderRows, itemId, 'folder', ownerId);
+        const itemName = resolveItemNameClient(raw.fileRows, raw.folderRows, itemId, 'folder', ownerId);
         if (itemName === null) continue;
         results.push({ shareId: row[0], itemType: 'folder', itemName: itemName, ownerName: row[4] });
     }
@@ -1696,12 +1287,9 @@ async function realtimePollTick() {
     if (!currentOwnerId || realtimePollBusy) return;
     realtimePollBusy = true;
     try {
-        // FIX: kalau baru saja ada tulisan (rename/dsb) punya akun ini, gviz
-        // masih kemungkinan besar basi -- lewati tick ini daripada menimpa
-        // balik state yang sudah benar dengan snapshot lama.
-        if (isInGvizCooldown(currentOwnerId) || !perluSegar_('utama:' + currentOwnerId)) { realtimePollBusy = false; return; }
+        if (isInWriteCooldown(currentOwnerId) || !perluSegar_('utama:' + currentOwnerId)) { realtimePollBusy = false; return; }
 
-        const raw = await fetchRawSheets();
+        const raw = await fetchRawData_();
 
         const data = buildStateArrayFromRaw(raw, currentOwnerId);
         const sig = JSON.stringify(data);
@@ -1709,12 +1297,6 @@ async function realtimePollTick() {
             lastDataSignature = sig; stateArray = data;
             isOwnRealtimeRefresh = true;
             renderUI();
-            // FIX REALTIME: kalau ada modal preview yang lagi terbuka pas
-            // perubahan ini masuk (mis. nama/ukuran file yang sedang dilihat
-            // diubah dari perangkat lain), judul & info di modalnya sendiri
-            // dulu TIDAK pernah ikut ter-refresh (cuma daftar di belakangnya
-            // yang berubah) -- sekarang disamakan lewat fungsi di bawah,
-            // tanpa mengulang proses download/pratinjau isi berkasnya.
             refreshOpenPreviewMetaIfNeeded();
         }
 
@@ -1730,10 +1312,6 @@ async function realtimePollTick() {
 function startRealtimePolling() { stopRealtimePolling(); realtimePollTimer = setInterval(realtimePollTick, REALTIME_POLL_MS); }
 function stopRealtimePolling() { if (realtimePollTimer) { clearInterval(realtimePollTimer); realtimePollTimer = null; } }
 
-// Sinkronkan judul/info folder pada modal preview MILIK SENDIRI (bukan
-// halaman share) kalau lagi terbuka saat data berubah dari perangkat lain --
-// tanpa mengulang proses download/pratinjau isi berkasnya (sama seperti
-// updateSharedFileMetaDisplay di halaman share, tapi versi untuk Drive sendiri).
 function refreshOpenPreviewMetaIfNeeded() {
     const modal = document.getElementById('preview-modal');
     if (!modal || modal.style.display === 'none') return;
@@ -1742,8 +1320,6 @@ function refreshOpenPreviewMetaIfNeeded() {
     const source = currentTab === 'trash' ? (stateArray.trash || []) : (stateArray.active || []);
     const fresh = source.find(f => f.id === openedId);
     if (!fresh) {
-        // Berkas yang sedang dibuka sudah tidak ada lagi di tab ini (mis.
-        // dipindah ke Sampah / dipulihkan / dihapus permanen dari perangkat lain).
         closePreviewModal();
         showToast("Berkas yang sedang dibuka sudah tidak ada lagi di sini.", true);
         return;
@@ -1792,15 +1368,6 @@ function isInsideTrashedFolder(path, trashedFolderPaths) {
     return false;
 }
 
-// ==========================================
-// HAPUS OTOMATIS SAMPAH SETELAH 30 HARI -- DIPICU BROWSER, BUKAN SERVER
-// ==========================================
-// Tanggal kedaluwarsa (tanggal masuk sampah + 30 hari, lengkap dengan jamnya) sudah
-// tersimpan di tiap baris sampah. Begitu user masuk ke akunnya, browser memeriksa
-// sampahnya: kalau ada item yang waktunya sudah tiba (kedaluwarsa <= sekarang), baru
-// browser meminta server menghapusnya permanen. Server tidak punya jadwal/pengecek
-// sendiri, jadi tidak membebani. User yang tidak pernah login = tidak ada yang dihapus.
-// Server tetap mengecek ulang tiap item dengan jam SERVER sebelum menghapus.
 let autoPurgeBusy = false;
 const autoPurgeCheckedOwners = new Set();
 function getExpiredTrashCount_() {
@@ -1815,7 +1382,7 @@ async function autoPurgeExpiredTrash_(force) {
     autoPurgeBusy = true;
     try {
         const res = await callGasAPI('purge_expired_trash', { ownerId: owner });
-        if (!res || !res.success) return; // gagal/jaringan -> dicoba lagi saat sinkron berikutnya
+        if (!res || !res.success) return;
         autoPurgeCheckedOwners.add(owner);
         if (owner !== currentOwnerId) return;
         if (res.purged > 0) {
@@ -1837,7 +1404,7 @@ document.addEventListener('visibilitychange', () => {
     if (document.hidden || !currentOwnerId) return;
     if (Date.now() - autoPurgeLastTick_ < 3600000) return;
     autoPurgeLastTick_ = Date.now();
-    autoPurgeExpiredTrash_(true); // hanya memanggil server kalau daftar sampah punya item yang sudah lewat 30 hari
+    autoPurgeExpiredTrash_(true);
 });
 
 async function syncData() {
@@ -1845,11 +1412,8 @@ async function syncData() {
 }
 async function syncDataInner_() {
     try {
-        // FIX: selama masa tenang pasca-tulis, langsung pakai jalur GAS (selalu
-        // fresh) daripada gviz (bisa basi) supaya syncData() gak balik menimpa
-        // hasil rename/aksi lain yang baru saja dilakukan.
-        if (isInGvizCooldown(currentOwnerId)) throw new Error('gviz_cooldown_skip');
-        const raw = await fetchRawSheets();
+        if (isInWriteCooldown(currentOwnerId)) throw new Error('write_cooldown_skip');
+        const raw = await fetchRawData_();
         const data = buildStateArrayFromRaw(raw, currentOwnerId);
         lastDataSignature = JSON.stringify(data);
         stateArray = data;
@@ -1869,9 +1433,6 @@ async function syncDataInner_() {
     }
 }
 
-// ==========================================
-// UI RENDERERS
-// ==========================================
 function switchTab(tab) {
     if (tab === 'trash') autoPurgeExpiredTrash_(true);
     currentTab = tab; currentPath = ''; clearSelection();
@@ -1891,11 +1452,6 @@ function navigateToFolder(path) {
         const sb = document.getElementById('nav-' + t); if (sb) sb.className = t === 'home' ? 'nav-item active' : 'nav-item';
         const bn = document.getElementById('bnav-' + t); if (bn) bn.className = t === 'home' ? 'bottom-nav-item active' : 'bottom-nav-item';
     });
-    // FIX: beda dengan switchTab(), fungsi ini dulu TIDAK menutup drawer
-    // sidebar mobile (hamburger menu) -- kalau navigasi ini dipicu saat
-    // sidebar itu sedang terbuka (mis. dari alur redirectOwnerToDrive di HP),
-    // overlay sidebar+backdrop bisa ketinggalan menutupi layar termasuk
-    // bottom-nav, membuatnya terlihat "hilang"/nge-bug di HP.
     document.getElementById('app-sidebar').classList.remove('open');
     document.getElementById('sidebar-backdrop').classList.remove('open');
     renderUI();
@@ -1937,19 +1493,8 @@ function getFolderStats(folderPath) {
     return { files: count, subfolders: subfCount, size: size };
 }
 
-// ==========================================
-// PATCH: RENDER BERTAHAP (LAZY BATCH RENDERING)
-// Sebelumnya renderFiles/renderFoldersAndFiles bikin DOM card + fetch
-// thumbnail untuk SEMUA item sekaligus dalam 1 kali render -- kalau
-// datanya ratusan ribu, browser freeze. Sekarang render per-batch: batch
-// pertama langsung tampil, sisanya baru dirender pelan-pelan begitu user
-// scroll mendekati akhir list (folder maupun file, dua-duanya kepakai
-// fungsi generik yang sama ini).
-// ==========================================
 const RENDER_BATCH_SIZE = 60;
 function renderInBatches_(container, items, buildItemFn, emptyHTML, minInitialCount) {
-    // Bersihkan observer render-bertahap sebelumnya (kalau container ini
-    // dipakai ulang lagi) supaya observer gak numpuk tiap kali render ulang.
     if (container.__batchObserver) { container.__batchObserver.disconnect(); container.__batchObserver = null; }
     container.innerHTML = '';
     if (!items || items.length === 0) {
@@ -1959,7 +1504,7 @@ function renderInBatches_(container, items, buildItemFn, emptyHTML, minInitialCo
     let renderedCount = 0;
     const sentinel = document.createElement('div');
     sentinel.style.cssText = 'grid-column:1/-1; height:1px;';
-    // PATCH: kalau ada item tertentu yang WAJIB langsung ada di DOM (mis. mau
+    // kalau ada item tertentu yang WAJIB langsung ada di DOM (mis. mau
     // di-scroll+highlight setelah render), batch PERTAMA dilebarkan sampai
     // minimal mencakup index item itu -- sisanya tetap lanjut per-batch
     // seperti biasa begitu user scroll, jadi list ratusan ribu item tetap
@@ -1982,12 +1527,12 @@ function renderInBatches_(container, items, buildItemFn, emptyHTML, minInitialCo
         }
     }
 
-    renderNextBatch(firstBatchSize); // batch pertama langsung tampil, gak nunggu scroll
+    renderNextBatch(firstBatchSize);
     if (renderedCount < items.length) {
         container.appendChild(sentinel);
         const observer = new IntersectionObserver((entries) => {
             if (entries[0].isIntersecting) renderNextBatch(RENDER_BATCH_SIZE);
-        }, { root: null, rootMargin: '600px' }); // mulai render batch berikutnya sebelum user beneran nyampe bawah
+        }, { root: null, rootMargin: '600px' });
         observer.observe(sentinel);
         container.__batchObserver = observer;
     }
@@ -1999,13 +1544,6 @@ function renderUI() {
     const searchInput = document.getElementById('search-input');
     const q = searchInput ? searchInput.value : '';
 
-    // FIX: sama seperti di halaman shared -- dulu kartu folder/file replay
-    // animasi masuk SETIAP KALI ada refresh realtime (bukan cuma sekali di
-    // awal), jadi kelihatan "naik-turun" tiap ada perubahan data (mis. dari
-    // perangkat lain). Flag ini HANYA diset true oleh tick polling tepat
-    // sebelum memanggil renderUI() (lihat realtimePollTick), lalu langsung
-    // direset di sini supaya panggilan LAIN ke renderUI() (aksi pengguna
-    // sendiri: upload, buat folder, dsb.) tetap dapat animasi seperti biasa.
     const ownFolderList = document.getElementById('folder-list');
     const ownFileList = document.getElementById('file-list');
     if (isOwnRealtimeRefresh) { if (ownFolderList) ownFolderList.classList.add('no-entrance-anim'); if (ownFileList) ownFileList.classList.add('no-entrance-anim'); }
@@ -2042,8 +1580,6 @@ function renderUI() {
                 else crumbHTML += ` / <span onclick="navigateToFolder('${jsStr(builtPath)}')">${escapeHtml(seg)}</span>`;
             });
             breadcrumbEl.innerHTML = crumbHTML;
-            // Scroll ke ujung kanan supaya folder yang lagi dibuka (paling
-            // relevan) yang kelihatan, bukan "Beranda" di ujung kiri.
             requestAnimationFrame(() => { breadcrumbEl.scrollLeft = breadcrumbEl.scrollWidth; });
         }
         document.getElementById('files-section-title').innerText = 'Berkas';
@@ -2051,7 +1587,7 @@ function renderUI() {
     }
     if (currentTab === 'shared') renderSharedWithMeMain(q);
     updateSelectionToolbar();
-    updateFabForPaste(); 
+    updateFabForPaste();
 }
 
 function renderFoldersAndFiles(filterText = '') {
@@ -2072,13 +1608,13 @@ function renderFoldersAndFiles(filterText = '') {
 function buildFolderCard_(fullFolderPath) {
     let displayName = fullFolderPath.split('/').pop();
     const stats = getFolderStats(fullFolderPath);
-    let metaText = `${stats.files} file`; 
+    let metaText = `${stats.files} file`;
     if (stats.size > 0) metaText += ` • ${formatBytes(stats.size)}`;
 
     const folderObj = stateArray.folders.find(f => f.path === fullFolderPath);
     const isShared = folderObj && folderObj.shareInfo && folderObj.shareInfo.privacy !== 'private';
     const folderIcon = isShared ? 'folder_shared' : 'folder';
-    
+
     let shareBadgeHTML = '';
     if (isShared) {
         if (folderObj.shareInfo.privacy === 'link') {
@@ -2090,7 +1626,6 @@ function buildFolderCard_(fullFolderPath) {
         }
     }
 
-    // FIX #5: nama folder juga input pengguna -> escape sebelum ditaruh di innerHTML.
     const card = document.createElement('div'); card.className = `folder-card ${selectedFolderPaths.has(fullFolderPath) ? 'selected' : ''} ${isSelectingMode ? 'selecting' : ''}`;
     const safeAttrPath = jsStr(fullFolderPath);
     card.innerHTML = `
@@ -2107,7 +1642,6 @@ function buildFolderCard_(fullFolderPath) {
     return card;
 }
 
-
 function renderFolderTabOnly(filterText = '') {
     document.getElementById('folder-container-wrapper').style.display = 'block';
     document.getElementById('folder-section-label').innerText = 'Semua Folder';
@@ -2121,7 +1655,6 @@ function renderFolderTabOnly(filterText = '') {
         let metaText = `${stats.files} file`; if (stats.size > 0) metaText += ` • ${formatBytes(stats.size)}`;
         const card = document.createElement('div'); card.className = 'folder-card';
         card.onclick = (e) => { if (!e.target.closest('button')) navigateToFolder(fullFolderPath); };
-        // FIX #5: escape teks + escape atribut onclick (dulu tidak di-escape sama sekali di sini).
         const safeAttrPath = jsStr(fullFolderPath);
         card.innerHTML = `
             <div class="folder-icon-box"><span class="material-symbols-rounded">folder</span></div>
@@ -2132,7 +1665,6 @@ function renderFolderTabOnly(filterText = '') {
     }, `<div style="grid-column:1/-1; text-align:center; padding:60px 20px; color:var(--text-muted); font-size:14px;">Belum ada folder.</div>`);
 }
 
-
 function filterFiles() {
     renderUI();
 }
@@ -2140,10 +1672,8 @@ function filterFiles() {
 function renderFiles(filterText = '', mode = 'home') {
     const list = document.getElementById('file-list');
     let data;
-    
+
     if (mode === 'trash') {
-        // Hanya tampilkan Folder Induk yang ada di sampah dan file individu.
-        // Sembunyikan isi dari folder sampah agar tidak bisa dipulihkan satu per satu.
         const trashedFolderPaths = new Set((stateArray.trash || []).filter(f => f.format === 'sys_folder').map(f => f.id));
         data = (stateArray.trash || []).filter(f => {
             return !isInsideTrashedFolder(f.folder, trashedFolderPaths);
@@ -2164,10 +1694,6 @@ function renderFiles(filterText = '', mode = 'home') {
         if (selectedFileIds.size > 0) selectAllCb.checked = data.every(f => selectedFileIds.has(f.id));
     } else { selectAllCbContainer.style.display = 'none'; }
 
-    // Kalau ada file yang lagi "ditunggu" untuk di-scroll+highlight (lihat
-    // goToFileAndHighlight), cari posisinya dulu supaya batch render pertama
-    // dilebarkan sampai mencakup file itu -- jadi kartunya dijamin ada di DOM
-    // begitu selesai render, gak perlu nunggu observer scroll-lazy dulu.
     let targetIdx = -1;
     if (pendingHighlightFileId) targetIdx = data.findIndex(f => String(f.id) === String(pendingHighlightFileId));
 
@@ -2176,20 +1702,16 @@ function renderFiles(filterText = '', mode = 'home') {
     if (targetIdx >= 0) {
         const targetId = pendingHighlightFileId;
         pendingHighlightFileId = null;
-        // Tunggu 2 frame supaya layout/paint kartu barunya selesai dulu sebelum discroll.
         requestAnimationFrame(() => requestAnimationFrame(() => scrollToAndHighlightFile(targetId)));
     } else if (pendingHighlightFileId && !filterText) {
-        // File targetnya gak ada di daftar mode ini (mis. lagi ada di Sampah) -- batalkan penantiannya.
         pendingHighlightFileId = null;
     }
 }
 
-// Scroll ke kartu file tertentu (yang sudah ada di DOM) lalu beri highlight
-// tipis SEMENTARA saja beberapa detik, bukan permanen.
 function scrollToAndHighlightFile(fileId) {
     const el = document.getElementById('filecard-' + fileId);
     if (!el) return;
-    // FIX: jangan pakai scrollIntoView -- di HP ia ikut menggeser viewport/dokumen
+    // jangan pakai scrollIntoView -- di HP ia ikut menggeser viewport/dokumen
     // sehingga header (navbar) terdorong keluar layar. Scroll HANYA kontainer <main>.
     const mainEl = document.querySelector('main');
     if (mainEl) {
@@ -2201,18 +1723,14 @@ function scrollToAndHighlightFile(fileId) {
     setTimeout(() => { el.classList.remove('file-card-highlight-flash'); }, 3700);
 }
 
-// Arahkan pengguna ke tab Berkas, lalu scroll+highlight sementara ke file
-// tertentu -- dipakai saat pengguna sendiri membuka link share yang
-// ternyata berkas miliknya sendiri (bukan langsung membuka preview).
 function goToFileAndHighlight(fileId) {
     pendingHighlightFileId = fileId;
     switchTab('files');
 }
 
-// ===== Baris "ukuran ........ tanggal" di kartu FILE (folder tidak) =====
-// ===== WAKTU: acuan SERVER + zona waktu perangkat dipantau berkala =====
-// - Waktu ditampilkan di zona waktu perangkat SAAT INI (semua negara/zona IANA, termasuk offset
-//   :30 / :45 dan jam musim panas). Kalau pengguna pindah zona, tampilan ikut berubah otomatis.
+// WAKTU: acuan SERVER + zona waktu perangkat dipantau berkala
+// - Tampilan mengikuti zona perangkat SAAT INI (WIB, WITA, WIT, semua negara/zona IANA, termasuk offset
+//   :30 / :45 dan jam musim panas); pindah zona -> tampilan ikut berubah otomatis.
 // - Hitungan (countdown sampah, penanda waktu unggah) memakai jam SERVER, jadi tetap benar walau
 //   jam di perangkat salah / diubah. Jam server diambil dari header "Date" hosting situs ini.
 let serverOffsetMs_ = (() => { try { return Number(localStorage.getItem('gwadeving_srv_off')) || 0; } catch (e) { return 0; } })();
@@ -2222,8 +1740,33 @@ function userTimeZone_() {
     try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { return 'UTC'; }
 }
 let currentTz_ = userTimeZone_();
+const WIB_OFFSET_MS_ = 7 * 3600 * 1000;
+// Waktu (ms epoch) -> teks ISO-8601 versi WIB, mis. 2026-12-16T07:37:12.345+07:00. Tetap satu momen yang sama
+// dan bisa dibaca Date.parse di mana pun, tetapi yang tersimpan di GAS sudah berupa jam WIB.
+function wibIso_(ms) { return new Date(ms + WIB_OFFSET_MS_).toISOString().replace('Z', '+07:00'); }
+// Pembaca timestamp serba-bisa: angka (ms), ISO WIB (+07:00), atau ISO UTC (Z).
+function parseTs_(v) {
+    if (v == null || v === '') return 0;
+    if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+    const n = Number(v); if (Number.isFinite(n) && /^\d{10,}$/.test(String(v).trim())) return n;
+    const t = Date.parse(String(v)); return isNaN(t) ? 0 : t;
+}
+const ID_ZONE_NAMES_ = { 'Asia/Jakarta': 'WIB', 'Asia/Pontianak': 'WIB', 'Asia/Makassar': 'WITA', 'Asia/Jayapura': 'WIT' };
+function zoneName_(tz, d) {
+    if (ID_ZONE_NAMES_[tz]) return ID_ZONE_NAMES_[tz];
+    try { return new Intl.DateTimeFormat('id-ID', { timeZone: tz, timeZoneName: 'short' }).formatToParts(d || new Date()).find(p => p.type === 'timeZoneName').value; }
+    catch (e) { return tz; }
+}
+function fmtParts_(ms, tz) {
+    const d = new Date(ms);
+    return {
+        date: d.toLocaleDateString('id-ID', { timeZone: tz, day: 'numeric', month: 'long', year: 'numeric' }),
+        time: d.toLocaleTimeString('id-ID', { timeZone: tz, hour: '2-digit', minute: '2-digit' }),
+        name: zoneName_(tz, d)
+    };
+}
 async function syncServerTime_(force) {
-    if (!force && Date.now() - serverSyncAt_ < 30000) return; // jangan terlalu sering
+    if (!force && Date.now() - serverSyncAt_ < 30000) return;
     serverSyncAt_ = Date.now();
     let best = null;
     for (let i = 0; i < 3; i++) {
@@ -2235,31 +1778,26 @@ async function syncServerTime_(force) {
             const sMs = dh ? Date.parse(dh) : NaN;
             if (isNaN(sMs)) continue;
             const rtt = t1 - t0;
-            // header Date resolusi 1 detik (dibulatkan ke bawah) -> +500 ms; dibuat di tengah perjalanan request
             const off = (sMs + 500) - (t0 + t1) / 2;
             if (!best || rtt < best.rtt) best = { rtt, off };
         } catch (e) { break; }
     }
-    if (!best) return; // offline / header tidak ada: pakai nilai terakhir
+    if (!best) return;
     let off = Math.round(best.off);
-    if (Math.abs(off) < 2000) off = 0; // selisih kecil = jam perangkat sudah akurat
+    if (Math.abs(off) < 2000) off = 0;
     if (off !== serverOffsetMs_) {
         serverOffsetMs_ = off;
         try { localStorage.setItem('gwadeving_srv_off', String(off)); } catch (e) {}
         refreshTimeLabels_();
     }
 }
-function tzLabel_() {
-    try { return new Intl.DateTimeFormat('id-ID', { timeZone: currentTz_, timeZoneName: 'short' }).formatToParts(new Date()).find(p => p.type === 'timeZoneName').value; }
-    catch (e) { return currentTz_; }
-}
+function tzLabel_() { return zoneName_(currentTz_, new Date()); }
 function setTs_(el, ms, fallbackText, fmt) {
     if (!el) return;
     if (ms) { el.dataset.ts = String(ms); el.dataset.tsfmt = fmt || 'long'; el.textContent = (fmt === 'short') ? tglPendek_(ms) : tglIndo_(ms); }
     else { delete el.dataset.ts; delete el.dataset.tsfmt; el.textContent = fallbackText || '-'; }
 }
 function trashTitle_(t) { return 'Dihapus permanen otomatis pada ' + tglIndo_(t) + '. Sebelum itu masih bisa dipulihkan.'; }
-// Format ulang SEMUA label waktu yang sedang tampil (dipanggil saat zona waktu / jam server berubah).
 function refreshTimeLabels_() {
     document.querySelectorAll('[data-ts]').forEach(el => {
         const ms = Number(el.dataset.ts); if (!ms) return;
@@ -2273,14 +1811,14 @@ function checkTimeZone_(silent) {
     if (tz === currentTz_) return;
     currentTz_ = tz;
     refreshTimeLabels_();
-    if (!silent) showToast('Zona waktu berubah: ' + tz.replace(/_/g, ' ') + ' (' + tzLabel_() + '). Semua waktu diperbarui.', false);
+    if (!silent) showToast('Zona waktu perangkat: ' + tzLabel_() + ' (' + tz.replace(/_/g, ' ') + '). Semua waktu diperbarui.', false);
 }
 let clockLastWall_ = 0, clockLastPerf_ = 0;
 function startTimeWatchers_() {
     syncServerTime_(true);
-    setInterval(() => syncServerTime_(false), 10 * 60 * 1000);          // sinkron jam server tiap 10 menit
-    setInterval(() => checkTimeZone_(false), 15000);                    // cek zona waktu tiap 15 detik
-    setInterval(() => {                                                  // deteksi jam perangkat diubah/melompat
+    setInterval(() => syncServerTime_(false), 10 * 60 * 1000);
+    setInterval(() => checkTimeZone_(false), 15000);
+    setInterval(() => {
         const wall = Date.now(), perf = performance.now();
         if (clockLastWall_ && Math.abs((wall - clockLastWall_) - (perf - clockLastPerf_)) > 3000) { checkTimeZone_(false); syncServerTime_(false); }
         clockLastWall_ = wall; clockLastPerf_ = perf;
@@ -2301,7 +1839,6 @@ function fileSubRowHTML_(subText, fileId, showDate = true) {
     return `<div class="file-sub-row"><span class="file-sub">${subText}</span>${dateHTML}</div>`;
 }
 
-// ===== Countdown 30 hari untuk item di Sampah =====
 function sisaSampahTeks_(exp) {
     const t = Date.parse(exp); if (!t) return null;
     const ms = t - serverNow_();
@@ -2321,7 +1858,6 @@ function tickTrashCountdown_() {
         el.classList.toggle('urgent', r.urgent);
         if (r.done) anyDone = true;
     });
-    // waktu habis saat tab Sampah terbuka -> minta server menghapus permanen (maks 1x/menit)
     if (anyDone && Date.now() - autoPurgeLastTick_ > 60000) { autoPurgeLastTick_ = Date.now(); autoPurgeExpiredTrash_(true); }
 }
 setInterval(tickTrashCountdown_, 1000);
@@ -2332,7 +1868,7 @@ function buildFileCard_(f) {
     card.id = 'filecard-' + f.id;
     card.className = `file-card ${isSelected ? 'selected' : ''} ${isSelectingMode ? 'selecting' : ''}`;
     const ext = (f.format || '').toLowerCase();
-    
+
     attachLongPressHandlers(card, () => {
         suppressNextClick = true; isSelectingMode = true; toggleSelectFile(f.id, { checked: !isSelected });
     }, (e) => {
@@ -2343,21 +1879,21 @@ function buildFileCard_(f) {
                 showToast("Pulihkan folder ini dari sampah terlebih dahulu untuk membuka isinya.", false);
                 return;
             }
-            let displayFilename = f.name; 
+            let displayFilename = f.name;
             if (ext && !displayFilename.toLowerCase().endsWith('.' + ext)) displayFilename += '.' + ext;
             previewFile(f.id, f.format, displayFilename);
         }
     });
 
     let initialIcon = getFileIcon(f.format);
-    let displayFilename = f.name; 
+    let displayFilename = f.name;
     if (ext && ext !== 'sys_folder' && !displayFilename.toLowerCase().endsWith('.' + ext)) displayFilename += '.' + ext;
 
     let publicBadgeHTML = '';
     if (f.shareInfo && f.shareInfo.privacy === 'link') {
         publicBadgeHTML = `<div style="font-size:11px; color:var(--primary); font-weight:700; margin-top:2px; display:flex; align-items:center; gap:3px;"><span class="material-symbols-rounded" style="font-size:13px;">public</span> Publik</div>`;
     }
-    
+
     let subText = ext === 'sys_folder' ? 'Folder (Sampah)' : formatBytes(f.size);
     let trashCdHTML = '';
     const expRaw = (currentTab === 'trash') ? (f.expire || f.expireAt) : '';
@@ -2366,7 +1902,7 @@ function buildFileCard_(f) {
         if (cd) trashCdHTML = `<div class="trash-countdown${cd.urgent ? ' urgent' : ''}" data-exp="${escapeHtml(String(expRaw))}" title="Dihapus permanen otomatis pada ${escapeHtml(tglIndo_(Date.parse(expRaw)))}. Sebelum itu masih bisa dipulihkan."><span class="material-symbols-rounded">hourglass_bottom</span><span class="tc-text">${cd.text}</span></div>`;
     }
 
-    // FIX #5: nama file berasal dari input pengguna (bisa diisi siapa saja lewat
+    // nama file berasal dari input pengguna (bisa diisi siapa saja lewat
     // upload/rename/share), jadi WAJIB di-escape sebelum ditaruh di innerHTML,
     // supaya tidak bisa dipakai untuk XSS (mis. nama file "<img src=x onerror=...>").
     const safeFilename = escapeHtml(displayFilename);
@@ -2381,8 +1917,6 @@ function buildFileCard_(f) {
             ${publicBadgeHTML}
         </div>
     `;
-    // Thumbnail cuma di-fetch begitu card ini BENERAN dirender (batch-nya
-    // kena giliran) -- bukan untuk semua file sekaligus di awal.
     if (IMAGE_EXTENSIONS.has(ext) || VIDEO_EXTENSIONS.has(ext) || ['mp3', 'wav', 'ogg'].includes(ext)) loadCardThumbnail(f, ext, `thumb-${f.id}`);
     return card;
 }
@@ -2430,15 +1964,15 @@ function toggleSelectAll(checkbox) {
 function clearSelection() { selectedFileIds.clear(); selectedFolderPaths.clear(); isSelectingMode = false; renderUI(); }
 function toggleSelectFolder(path, checkbox) { if (checkbox.checked) { selectedFolderPaths.add(path); isSelectingMode=true; } else selectedFolderPaths.delete(path); if(selectedFileIds.size+selectedFolderPaths.size===0)isSelectingMode=false; renderUI(); }
 
-function copySelectedItemsToClipboard() { 
-    const items=[]; 
-    selectedFileIds.forEach(id=>{const f=stateArray.active.find(x=>x.id===id);if(f)items.push({type:'file',id:f.id,label:f.name+(f.format?'.'+f.format:'')});}); 
-    selectedFolderPaths.forEach(path=>items.push({type:'folder',path,label:path.split('/').pop()})); 
-    if(!items.length)return; 
-    clipboardItem={type:'multi',items,label:`${items.length} item`}; 
-    clearSelection(); 
+function copySelectedItemsToClipboard() {
+    const items=[];
+    selectedFileIds.forEach(id=>{const f=stateArray.active.find(x=>x.id===id);if(f)items.push({type:'file',id:f.id,label:f.name+(f.format?'.'+f.format:'')});});
+    selectedFolderPaths.forEach(path=>items.push({type:'folder',path,label:path.split('/').pop()}));
+    if(!items.length)return;
+    clipboardItem={type:'multi',items,label:`${items.length} item`};
+    clearSelection();
     updateFabForPaste();
-    showToast(`${items.length} item disalin. Buka folder tujuan lalu tekan Tempel.`,false); 
+    showToast(`${items.length} item disalin. Buka folder tujuan lalu tekan Tempel.`,false);
 }
 
 function updateSelectionToolbar() {
@@ -2464,66 +1998,54 @@ function updateSelectionToolbar() {
     } else { toolbar.classList.remove('show'); }
 }
 
-// ==========================================
-// MOVE ACTIONS
-// ==========================================
 function openMoveModal(mode) {
     moveTargetMode = mode;
     closeFileOptions(); closeFolderOptions();
     const list = document.getElementById('move-folder-list');
-    
+
     let currentLocation = '';
-    
-    // 1. Deteksi lokasi item saat ini secara presisi
+
     if (mode === 'file' && selectedFileForAction) {
         currentLocation = (selectedFileForAction.folder && selectedFileForAction.folder !== "#*null*#") ? selectedFileForAction.folder : '';
     } else if (mode === 'folder' && selectedFolderForAction) {
         const lastSlash = selectedFolderForAction.lastIndexOf('/');
         currentLocation = lastSlash !== -1 ? selectedFolderForAction.substring(0, lastSlash) : '';
     } else if (mode === 'bulk') {
-        currentLocation = currentPath; // Mode pilih banyak item selalu berada di currentPath
+        currentLocation = currentPath;
     }
 
     let isHomeDisabled = (currentLocation === '');
 
-    // 2. Render Pilihan "Beranda"
     if (isHomeDisabled) {
         list.innerHTML = `<div class="move-list-item" style="opacity: 0.4; cursor: not-allowed; pointer-events: none; background: var(--surface-subtle);"><span class="material-symbols-rounded">home</span> Beranda </div>`;
     } else {
         list.innerHTML = `<div class="move-list-item" onclick="executeMove('')"><span class="material-symbols-rounded">home</span> Beranda</div>`;
     }
 
-    // 3. Render Pilihan Folder Lainnya
     getAllFolderPaths().forEach(f => {
         let isDisabled = false;
 
-        // Sembunyikan folder itu sendiri beserta subfoldernya (untuk mencegah error loop pindah)
-        if (mode === 'folder' && (f === selectedFolderForAction || f.startsWith(selectedFolderForAction + '/'))) return; 
-        
-        // Dalam mode bulk, sembunyikan folder yang sedang dipilih agar tidak dipindah ke dalam dirinya sendiri
+        if (mode === 'folder' && (f === selectedFolderForAction || f.startsWith(selectedFolderForAction + '/'))) return;
+
         if (mode === 'bulk') {
             for (let selectedFolder of selectedFolderPaths) {
                 if (f === selectedFolder || f.startsWith(selectedFolder + '/')) return;
             }
         }
 
-        // Disable folder yang menjadi lokasi item saat ini
         if (f === currentLocation) isDisabled = true;
 
         let escapedPath = jsStr(f);
-        
+
         if (isDisabled) {
-            // pointer-events: none memastikan elemen tidak akan memicu klik sama sekali
             list.innerHTML += `<div class="move-list-item" style="opacity: 0.4; cursor: not-allowed; pointer-events: none; background: var(--surface-subtle);"><span class="material-symbols-rounded">folder</span> ${escapeHtml(f)} </div>`;
         } else {
             list.innerHTML += `<div class="move-list-item" onclick="executeMove('${escapedPath}')"><span class="material-symbols-rounded">folder</span> ${escapeHtml(f)}</div>`;
         }
     });
-    
+
     document.getElementById('move-destination-modal').style.display = 'flex';
 }
-
-
 
 function closeMoveModal() { document.getElementById('move-destination-modal').style.display = 'none'; }
 
@@ -2538,26 +2060,24 @@ async function executeMove(targetFolder) {
             if (stateArray.folders) stateArray.folders.forEach(f => { if (f.path === oldPath) f.path = newPath; else if (f.path.startsWith(oldPath + '/')) f.path = f.path.replace(oldPath, newPath); });
             if (stateArray.active) stateArray.active.forEach(f => { if (f.folder === oldPath) f.folder = newPath; else if (f.folder && f.folder.startsWith(oldPath + '/')) f.folder = f.folder.replace(oldPath, newPath); });
             showToast("Folder berhasil dipindahkan!", false);
-            
+
         } else if (moveTargetMode === 'file') {
             const res = await callGasAPI('move_folder', { fileId: selectedFileForAction.id, folder: targetFolder, ownerId: currentOwnerId });
             if (res && res.success === false) { hideLoadingOverlay(); return showToast(res.message || "Gagal memindahkan file.", true); }
             selectedFileForAction.folder = targetFolder;
             showToast("Berkas berhasil dipindahkan!", false);
-            
+
         } else if (moveTargetMode === 'bulk') {
-            // SEKARANG MENGAMBIL KEDUANYA (FILE & FOLDER)
             const fileIds = Array.from(selectedFileIds);
             const folderPaths = Array.from(selectedFolderPaths);
-            
+
             let failCount = 0;
             let doneCount = 0;
 
-            // 1. Eksekusi pemindahan untuk semua FILE terpilih
             if (fileIds.length > 0) {
                 const fileResults = await Promise.all(fileIds.map(id => callGasAPI('move_folder', { fileId: id, folder: targetFolder, ownerId: currentOwnerId })));
                 fileIds.forEach((id, i) => {
-                    if (fileResults[i] && fileResults[i].success === false) { failCount++; } 
+                    if (fileResults[i] && fileResults[i].success === false) { failCount++; }
                     else {
                         doneCount++;
                         const file = stateArray.active.find(f => f.id === id);
@@ -2566,19 +2086,17 @@ async function executeMove(targetFolder) {
                 });
             }
 
-            // 2. Eksekusi pemindahan untuk semua FOLDER terpilih
             if (folderPaths.length > 0) {
                 const folderResults = await Promise.all(folderPaths.map(oldPath => {
                     const newPath = targetFolder ? `${targetFolder}/${oldPath.split('/').pop()}` : oldPath.split('/').pop();
                     return callGasAPI('move_folder_dir', { oldPath: oldPath, newPath: newPath, ownerId: currentOwnerId })
                         .then(res => ({ oldPath, newPath, res }));
                 }));
-                
+
                 folderResults.forEach(({oldPath, newPath, res}) => {
-                    if (res && res.success === false) { failCount++; } 
+                    if (res && res.success === false) { failCount++; }
                     else {
                         doneCount++;
-                        // Update cache UI lokal untuk folder beserta isinya
                         if (stateArray.folders) stateArray.folders.forEach(f => { if (f.path === oldPath) f.path = newPath; else if (f.path.startsWith(oldPath + '/')) f.path = f.path.replace(oldPath, newPath); });
                         if (stateArray.active) stateArray.active.forEach(f => { if (f.folder === oldPath) f.folder = newPath; else if (f.folder && f.folder.startsWith(oldPath + '/')) f.folder = f.folder.replace(oldPath, newPath); });
                     }
@@ -2590,28 +2108,21 @@ async function executeMove(targetFolder) {
             else showToast("Semua item berhasil dipindahkan!", false);
         }
     } catch (e) { showToast("Terjadi kendala saat memindahkan.", true); }
-    
-    hideLoadingOverlay(); 
-    await syncData(); // Paksa sync untuk menormalkan struktur tree folder dari server
+
+    hideLoadingOverlay();
+    await syncData();
     renderUI();
 }
 
-
-// ==========================================
-// COPY - PASTE (file & folder)
-// File yang sama tidak diupload ulang: backend cukup membuat baris metadata baru
-// dengan ID unik baru yang tetap menunjuk ke chunksJSON (biner Telegram) yang sama.
-// ==========================================
 function updateFabForPaste() {
     const fab = document.querySelector('.fab-btn');
     if (!fab) return;
-    
-    // LOGIKA BARU: Hilangkan tombol jika bukan di tab beranda/folder (home)
+
     if (currentTab !== 'home') {
         fab.style.display = 'none';
         return;
     } else {
-        fab.style.display = 'flex'; 
+        fab.style.display = 'flex';
     }
 
     if (clipboardItem) {
@@ -2635,7 +2146,6 @@ function updateFabForPaste() {
         fab.onclick = openActionMenuModal;
     }
 }
-
 
 function clearClipboard() {
     clipboardItem = null;
@@ -2683,7 +2193,7 @@ async function pasteClipboardHere() {
             updateLoadingOverlay(Math.round((done+failed)/items.length*100),`Menyalin (${done+failed}/${items.length})...`);
         }
     } finally {
-        clipboardItem = null; 
+        clipboardItem = null;
         updateFabForPaste();
         hideLoadingOverlay(); renderUI();
         showToast(failed?`${done} item berhasil ditempel, ${failed} gagal.`:`${done} item berhasil ditempel.`,failed>0);
@@ -2691,13 +2201,12 @@ async function pasteClipboardHere() {
     }
 }
 
-// FOLDER ACTIONS
 function openFolderOptions(e, path) {
-    e.stopPropagation(); 
+    e.stopPropagation();
     selectedFolderForAction = path;
     document.getElementById('opt-folder-title').innerText = path.split('/').pop();
     document.getElementById('opt-folder-title').title = path.split('/').pop();
-    
+
     const container = document.getElementById('folder-opt-container');
     container.innerHTML = `
         <div class="action-menu-item" onclick="openShareModal('folder')"><span class="material-symbols-rounded">share</span> Bagikan Folder</div>
@@ -2710,7 +2219,7 @@ function openFolderOptions(e, path) {
         <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 6px 0;">
         <div class="action-menu-item danger" onclick="confirmDeleteFolder()"><span class="material-symbols-rounded">delete</span> Hapus Folder</div>
     `;
-    
+
     document.getElementById('folder-options-modal').style.display = 'flex';
 }
 
@@ -2720,8 +2229,6 @@ async function createFolder() {
     const input = document.getElementById('new-folder-name');
     const folderName = input.value.trim();
     if (!folderName) return showToast("Nama folder tidak boleh kosong.", true);
-    // FIX #5/#7: validasi panjang di client (sinkron dengan batas di server) supaya
-    // langsung dapat feedback jelas, bukan silently gagal/terpotong di spreadsheet.
     if (folderName.length > 300) return showToast("Nama folder terlalu panjang (maksimal 300 karakter).", true);
     if (/[<>]/.test(folderName)) return showToast("Nama folder tidak boleh mengandung karakter < atau >.", true);
     const fullPath = currentPath ? `${currentPath}/${folderName}` : folderName;
@@ -2737,17 +2244,17 @@ async function createFolder() {
 
 function confirmDeleteFolder() {
     showConfirm("Pindahkan folder ini beserta seluruh isinya ke tempat sampah?", "Hapus Folder", async () => {
-        const pathToDelete = selectedFolderForAction; 
+        const pathToDelete = selectedFolderForAction;
         closeFolderOptions();
-        
+
         showLoadingOverlay("Memindahkan folder ke sampah...", false, false);
         try {
             const res = await callGasAPI('trash_folder', { folderPath: pathToDelete, ownerId: currentOwnerId });
-            if (res && res.success !== false) { 
+            if (res && res.success !== false) {
                 await syncData();
                 showToast("Folder berhasil dipindahkan ke sampah.", false);
-            } else { 
-                showToast((res && res.message) || "Gagal menghapus folder.", true); 
+            } else {
+                showToast((res && res.message) || "Gagal menghapus folder.", true);
             }
         } catch (error) {
             showToast("Gagal menghapus folder.", true);
@@ -2756,7 +2263,6 @@ function confirmDeleteFolder() {
         }
     });
 }
-// FILE ACTIONS
 function openFileMenu(e, fileId) {
     e.stopPropagation();
     let dataList = currentTab === 'trash' ? stateArray.trash : stateArray.active;
@@ -2770,7 +2276,7 @@ function openFileMenu(e, fileId) {
     setNameExt_(document.getElementById('opt-file-title'), selectedFileForAction.name, ext);
     const container = document.getElementById('file-opt-container');
     let html = '';
-    
+
     if (currentTab !== 'trash') {
         html += `
             <div class="action-menu-item" onclick="openShareModal('file')"><span class="material-symbols-rounded">share</span> Bagikan</div>
@@ -2797,14 +2303,10 @@ function openFileMenu(e, fileId) {
 
 function closeFileOptions() { document.getElementById('file-options-modal').style.display = 'none'; }
 
-// ===== Tanggal di Detail Informasi file (menu titik tiga) =====
-// "Diunggah" (lengkap dengan jam): dari ID file FILE_<waktu>_x; untuk file tanpa waktu di ID
-// (mis. hasil salin) dibaca dari chunk pertama (properti "up") bila ada.
 const fileMetaCache_ = {};
 function tglIndo_(ms) {
-    const opt = { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' };
-    try { return new Date(ms).toLocaleString('id-ID', Object.assign({ timeZone: currentTz_ }, opt)); }
-    catch (e) { try { return new Date(ms).toLocaleString('id-ID', opt); } catch (e2) { return new Date(ms).toString(); } }
+    try { const l = fmtParts_(ms, currentTz_); return `${l.date} pukul ${l.time} ${l.name}`; }
+    catch (e) { return new Date(ms).toString(); }
 }
 function tglUnggahDariId_(id) { const m = /^FILE_(\d{12,14})_/.exec(String(id || '')); return m ? Number(m[1]) : 0; }
 async function isiTanggalInfo_(item, fetchChunks) {
@@ -2823,15 +2325,14 @@ async function isiTanggalInfo_(item, fetchChunks) {
         if (typeof chunks === 'string') chunks = JSON.parse(chunks);
         if (!Array.isArray(chunks) || !chunks.length) throw new Error('chunk kosong');
         const c1 = chunks.find(c => c && c.part === 1) || chunks[0];
-        meta = { up: Number(c1.up) || 0 };
+        meta = { up: parseTs_(c1.up) };
         fileMetaCache_[item.id] = meta;
     } catch (e) { meta = { up: 0 }; }
     const idNow = document.getElementById('info-id');
-    if (!idNow || idNow.innerText !== String(item.id)) return; // modal sudah pindah ke file lain / ditutup
+    if (!idNow || idNow.innerText !== String(item.id)) return;
     setTs_(upEl, meta.up || 0, 'Tidak tercatat');
 }
 
-// Informasi folder (titik tiga folder): memakai modal info yang sama dengan file.
 function openFolderInfoModal() {
     closeFolderOptions();
     const path = selectedFolderForAction; if (!path) return;
@@ -2851,12 +2352,11 @@ function openFolderInfoModal() {
     document.getElementById('info-exif-container').innerHTML = '';
     document.getElementById('file-info-modal').style.display = 'flex';
 }
-// Informasi folder di halaman shared (tanggal dibuat dibaca dari data folder pemiliknya).
 async function openSharedFolderInfoFromMenu() {
     closeFileOptions();
     const path = sharedMenuTargetFolderPath; if (!path) return;
     const ownerId = String((pendingShareResolved && pendingShareResolved.ownerId) || (sharedRootItem && sharedRootItem.ownerId) || '').trim();
-    let raw = null; try { raw = await fetchRawSheets(); } catch (e) {}
+    let raw = null; try { raw = await fetchRawData_(); } catch (e) {}
     const row = raw && raw.folderRows ? raw.folderRows.find(r => String(r[0] || '').trim() === path && String(r[1] || '').trim() === ownerId) : null;
     setNameExt_(document.getElementById('info-name'), path.split('/').pop(), '');
     document.getElementById('info-format').innerText = 'Folder';
@@ -2915,13 +2415,6 @@ async function loadExifForCurrentFile() {
     } catch (e) { exifContainer.innerHTML = `<div style="font-size:12px; color:var(--text-muted); margin-top:12px;">Tidak ada metadata ekstra atau gagal memuat.</div>`; }
 }
 
-// ==========================================
-// PATCH: EXIFR LOADER YANG TAHAN BANTING
-// Sebelumnya kalau window.exifr belum ada (misal file vendor/exifr.full.umd.js
-// belum sempat kedownload/telat load), fitur metadata & cover RAW langsung
-// nyerah. Sekarang: tunggu dulu beberapa detik (siapa tau cuma telat load),
-// dan kalau tetap gagal, coba ambil dari CDN publik sebagai cadangan.
-// ==========================================
 let _exifrLoadPromise = null;
 function ensureExifrLoaded(timeoutMs = 6000) {
     if (window.exifr) return Promise.resolve(true);
@@ -2932,8 +2425,6 @@ function ensureExifrLoaded(timeoutMs = 6000) {
             if (window.exifr) { clearInterval(poll); resolve(true); return; }
             if (Date.now() - start > timeoutMs) {
                 clearInterval(poll);
-                // Fallback: file lokal (vendor/) kemungkinan hilang/belum di-download,
-                // coba ambil dari CDN publik supaya fitur tetap jalan.
                 const existing = document.querySelector('script[data-exifr-fallback]');
                 if (existing) { resolve(!!window.exifr); return; }
                 const s = document.createElement('script');
@@ -2948,25 +2439,6 @@ function ensureExifrLoaded(timeoutMs = 6000) {
     return _exifrLoadPromise;
 }
 
-// ==========================================
-// PATCH: EKSTRAKSI THUMBNAIL/PREVIEW RAW YANG BENAR-BENAR ANDAL
-// Sebelumnya cuma dipanggil `exifr.thumbnail(blob)` polos. Masalahnya,
-// exifr punya optimisasi "chunked reading": dia MENEBAK berapa byte yang
-// perlu dibaca dari file, bukan langsung baca seluruh file. Untuk file
-// RAW kamera (CR2/NEF/ARW/dll), preview JPEG yang ter-embed sering
-// terletak jauh dari awal file — offset-nya melebihi tebakan chunk
-// default exifr — jadi hasilnya diam-diam KOSONG (bukan error), padahal
-// filenya sendiri sebenarnya punya preview.
-//
-// Perbaikan di sini:
-//  1) Paksa `chunked:false` supaya exifr baca SELURUH file (aman untuk
-//     file lokal/blob, beda dengan baca dari URL remote yang mahal).
-//  2) Kalau exifr.thumbnail() tetap kosong, fallback manual: parse IFD0
-//     + IFD1 untuk dapat ThumbnailOffset/ThumbnailLength, lalu potong
-//     langsung dari ArrayBuffer file itu sendiri.
-//  3) Timeout dinaikkan jadi 15 detik HANYA sebagai jaring pengaman
-//     untuk file yang benar-benar besar/rusak, bukan mekanisme utama.
-// ==========================================
 async function extractRawEmbeddedPreview(blobOrFile, timeoutMs = 15000) {
     if (!(await ensureExifrLoaded())) return null;
 
@@ -2975,29 +2447,17 @@ async function extractRawEmbeddedPreview(blobOrFile, timeoutMs = 15000) {
         new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout ekstraksi preview RAW')), timeoutMs))
     ]);
 
-    // PATCH: sebelumnya cuma ambil thumbnail kecil dari IFD1 (biasanya
-    // cuma ~160x120px, memang didesain buat file browser cepat, BUKAN
-    // buat ditampilkan besar). Padahal kebanyakan file RAW kamera juga
-    // menyimpan preview kedua yang jauh lebih besar (mid/full-res) di
-    // lokasi IFD lain. Sekarang kita kumpulkan SEMUA kandidat gambar
-    // yang ketemu, lalu pakai yang PALING BESAR ukuran byte-nya YANG
-    // TERBUKTI BISA DIDEKODE (lihat validasi di bawah).
     const candidates = [];
     let buf = null;
     try { buf = await blobOrFile.arrayBuffer(); } catch (e) { return null; }
 
     const addCandidate = (data) => { if (data && data.byteLength > 0) candidates.push(data); };
 
-    // Kandidat 1: cara resmi exifr (biasanya berhasil dapat thumbnail IFD1)
     try {
         const thumb = await withTimeout(exifr.thumbnail(buf, { chunked: false }));
         addCandidate(thumb);
-    } catch (e) { /* lanjut */ }
+    } catch (e) { }
 
-    // Kandidat 2 & 3: baca manual tag offset/length di IFD0 DAN IFD1.
-    // IFD0 kerap menyimpan preview yang lebih besar (mid/full-res),
-    // sedangkan IFD1 biasanya cuma thumbnail kecil. Dua-duanya dicoba,
-    // nanti yang paling besar yang dipakai.
     try {
         const output = await withTimeout(exifr.parse(buf, {
             tiff: true, ifd0: true, ifd1: true, mergeOutput: false,
@@ -3005,13 +2465,9 @@ async function extractRawEmbeddedPreview(blobOrFile, timeoutMs = 15000) {
         }));
         [output && output.ifd0, output && output.ifd1].forEach(ifd => {
             if (!ifd) return;
-            // Pasangan tag lama gaya EXIF (dipakai untuk thumbnail IFD1
-            // maupun preview yang ditaruh langsung di IFD0 oleh sebagian kamera)
             const pairs = [
                 [ifd.ThumbnailOffset, ifd.ThumbnailLength],
                 [ifd.JpegIFOffset, ifd.JpegIFByteCount],
-                // Beberapa RAW menaruh preview JPEG-nya sebagai "strip"
-                // biasa (Compression = 6 artinya JPEG) alih-alih tag thumbnail.
                 [ifd.Compression === 6 ? ifd.StripOffsets : undefined,
                  ifd.Compression === 6 ? ifd.StripByteCounts : undefined],
             ];
@@ -3023,32 +2479,10 @@ async function extractRawEmbeddedPreview(blobOrFile, timeoutMs = 15000) {
                 }
             });
         });
-    } catch (e) { /* memang tidak ada tag preview tambahan di file ini */ }
+    } catch (e) { }
 
-    // PATCH: kandidat cadangan TERAKHIR -- pindai LANGSUNG seluruh isi
-    // byte file cari penanda awal/akhir JPEG (SOI 0xFFD8 ... EOI 0xFFD9).
-    // Ini jaring pengaman untuk kasus yang sebelumnya bikin thumbnail
-    // "gagal tergenerate": HEIC (bukan struktur TIFF, jadi tag IFD0/IFD1
-    // di atas tidak ketemu apa-apa) dan varian RAW yang preview-nya
-    // disimpan produsen kamera di lokasi non-standar (bukan di tag resmi
-    // ThumbnailOffset/JpegIFOffset). Hampir semua format ini tetap
-    // menyimpan minimal 1 JPEG mentah di dalam filenya (dipakai kamera
-    // untuk preview di layar LCD), jadi pemindaian ini nyaris selalu
-    // berhasil menemukan sesuatu walau tag metadata-nya tidak baku.
-    //
-    // Sengaja disiapkan (bukan langsung dijalankan) di sini -- baru
-    // benar-benar dipakai di bawah, HANYA kalau kandidat dari tag metadata
-    // ternyata tidak ada satupun yang valid saat divalidasi.
     const runByteScanFallback = () => { try { return scanForEmbeddedJpegs(buf); } catch (e) { return []; } };
 
-    // PATCH: dulu kandidat terbesar langsung dipakai tanpa dicek dulu --
-    // kalau ternyata potongan byte-nya korup/kepotong (mis. salah tebak
-    // offset), thumbnail "tergenerate" tapi gambarnya rusak pas
-    // ditampilkan. Sekarang setiap kandidat divalidasi dulu (coba
-    // benar-benar didekode browser), mulai dari yang paling besar; yang
-    // pertama TERBUKTI valid itu yang dipakai. Kalau SEMUA kandidat dari
-    // tag metadata ternyata korup/tidak valid, baru jalankan pemindaian
-    // byte mentah di atas sebagai upaya terakhir.
     const validateAndPick = async (list) => {
         list.sort((a, b) => b.byteLength - a.byteLength);
         for (const c of list) {
@@ -3059,7 +2493,7 @@ async function extractRawEmbeddedPreview(blobOrFile, timeoutMs = 15000) {
                     new Promise((_, reject) => setTimeout(() => reject(new Error('decode timeout')), 4000))
                 ]);
                 if (bitmap) { bitmap.close?.(); return c; }
-            } catch (e) { /* kandidat ini korup/tidak bisa didekode, coba kandidat berikutnya */ }
+            } catch (e) { }
         }
         return null;
     };
@@ -3069,15 +2503,13 @@ async function extractRawEmbeddedPreview(blobOrFile, timeoutMs = 15000) {
         const scanned = runByteScanFallback();
         if (scanned.length > 0) result = await validateAndPick(scanned);
     }
-    return result; // null kalau benar-benar tidak ada preview JPEG valid sama sekali di file ini
+    return result;
 }
 
-// Pindai buffer mentah cari semua segmen JPEG utuh (SOI...EOI). Dipakai
-// sebagai jaring pengaman terakhir di extractRawEmbeddedPreview() di atas.
 function scanForEmbeddedJpegs(buf) {
     const bytes = new Uint8Array(buf);
     const results = [];
-    const MIN_SIZE = 4000; // buang potongan kecil yang cuma noise/ikon
+    const MIN_SIZE = 4000;
     let i = 0;
     while (i < bytes.length - 1) {
         if (bytes[i] === 0xFF && bytes[i + 1] === 0xD8) {
@@ -3089,27 +2521,23 @@ function scanForEmbeddedJpegs(buf) {
             }
             if (end !== -1) {
                 if (end - i >= MIN_SIZE) results.push(bytes.slice(i, end).buffer);
-                i = end; // lompat ke akhir segmen ini, lanjut cari segmen berikutnya
+                i = end;
                 continue;
             } else {
-                break; // SOI tanpa EOI (kepotong) -- berhenti, sisanya bukan JPEG utuh
+                break;
             }
         }
         i++;
     }
-    // Kalau ketemu banyak, batasi jumlah kandidat yang divalidasi (largest-first
-    // di pemanggil) supaya tidak buang waktu decode berkali-kali.
     return results.slice(0, 4);
 }
 
-
-// ===== GPS / lokasi pengambilan foto =====
 function hasGps_(o) {
     if (!o) return false;
     const la = Number(o.latitude), ln = Number(o.longitude);
     if (!Number.isFinite(la) || !Number.isFinite(ln)) return false;
     if (Math.abs(la) > 90 || Math.abs(ln) > 180) return false;
-    return !(la === 0 && ln === 0); // 0,0 = nilai kosong bawaan sebagian kamera
+    return !(la === 0 && ln === 0);
 }
 function toDMS_(val, pos, neg) {
     const a = Math.abs(val), d = Math.floor(a), mf = (a - d) * 60, m = Math.floor(mf), sc = ((mf - m) * 60).toFixed(2);
@@ -3143,12 +2571,8 @@ async function parseAndShowExif(urlOrBlob, container) {
     const exifrReady = await ensureExifrLoaded();
     if (!exifrReady || !window.exifr) { container.innerHTML = `<div style="margin-top:12px; font-size:12px; color:var(--text-muted);">Library EXIFR gagal dimuat (cek koneksi internet), coba buka lagi.</div>`; return; }
     try {
-        // chunked:false: paksa baca seluruh file. Untuk RAW (CR2/NEF/dll) tag-tag
-        // EXIF kadang berada di luar jangkauan tebakan chunk default exifr,
-        // yang sebelumnya bisa bikin metadata tampak "tidak ada" padahal ada.
         let output = await exifr.parse(urlOrBlob, { tiff: true, exif: true, gps: true, xmp: true, iptc: true, chunked: false });
         if (!hasGps_(output)) {
-            // jaring pengaman: baca khusus tag GPS (menangkap GPS di XMP/HEIC yang terlewat parse umum)
             try {
                 const g = await exifr.gps(urlOrBlob);
                 if (g && Number.isFinite(Number(g.latitude)) && Number.isFinite(Number(g.longitude))) output = Object.assign({}, output || {}, { latitude: g.latitude, longitude: g.longitude });
@@ -3180,9 +2604,8 @@ function openRenameModal() {
 }
 function closeRenameModal() { if (renameAsk_ && renameAsk_.modalId === 'rename-modal') { finishRenameAsk_(null); return; } document.getElementById('rename-modal').style.display = 'none'; }
 async function executeRenameFile() {
-    if (renameAsk_ && renameAsk_.modalId === 'rename-modal') { finishRenameAsk_(document.getElementById('rename-input').value); return; } // mode halaman shared
+    if (renameAsk_ && renameAsk_.modalId === 'rename-modal') { finishRenameAsk_(document.getElementById('rename-input').value); return; }
     let newName = document.getElementById('rename-input').value.trim();
-    // FIX #5/#7: validasi panjang & karakter berbahaya sebelum dikirim.
     if (newName.length > 300) { showToast("Nama file terlalu panjang (maksimal 300 karakter).", true); return; }
     if (/[<>]/.test(newName)) { showToast("Nama file tidak boleh mengandung karakter < atau >.", true); return; }
     const fileRef = selectedFileForAction;
@@ -3190,7 +2613,6 @@ async function executeRenameFile() {
     const fileId = fileRef.id;
     closeRenameModal();
 
-    // Loading tetap tampil sampai data baru BENAR2 terbaca di server.
     showLoadingOverlay("Mengganti nama file...", false, false);
     const res = await callGasAPI('rename_file', { fileId: fileId, newName: newName, ownerId: currentOwnerId });
     if (!res || (res.success === false && !res.networkError)) {
@@ -3249,7 +2671,6 @@ async function downloadSelectedFile() {
     } catch (e) { hideLoadingOverlay(); if (e.message !== "Dibatalkan oleh pengguna") showToast("Gagal mengunduh: " + (e.message || 'kesalahan'), true); }
 }
 
-// Nama file ZIP untuk unduhan gabungan: <timestamp>-gwadeving.zip
 function buildTimestampedZipName() {
     const d = new Date();
     const pad = n => String(n).padStart(2, '0');
@@ -3257,43 +2678,27 @@ function buildTimestampedZipName() {
     return `${stamp}-gwadeving.zip`;
 }
 
-// PATCH: dulu fungsi ini SAMA SEKALI mengabaikan folder yang ikut dipilih
-// (cuma memproses selectedFileIds) dan setiap file diunduh satu-satu secara
-// terpisah walau yang dipilih banyak. Sekarang: kalau yang dipilih cuma 1
-// (berupa file ATAU folder) tetap diunduh langsung seperti biasa (file
-// langsung, folder jadi ZIP bernama folder itu sendiri). Begitu yang dipilih
-// LEBIH DARI 1 -- baik banyak file, banyak folder, atau campuran -- semuanya
-// digabung jadi SATU file ZIP, dengan isi tiap folder mengikuti struktur
-// path aslinya (diletakkan di dalam sub-folder bernama folder itu sendiri).
 async function downloadOwnSelectedBulk() {
     const fileIds = Array.from(selectedFileIds);
     const folderPaths = Array.from(selectedFolderPaths);
     const total = fileIds.length + folderPaths.length;
     if (total === 0) return;
 
-    // Hanya 1 file saja yang dipilih -> unduh langsung (tanpa ZIP), seperti sebelumnya.
     if (total === 1 && fileIds.length === 1) {
         selectedFileForAction = stateArray.active.find(f => f.id === fileIds[0]);
         if (selectedFileForAction) await downloadSelectedFile();
         return;
     }
-    // Hanya 1 folder saja yang dipilih -> unduh sebagai ZIP bernama folder itu sendiri.
     if (total === 1 && folderPaths.length === 1) {
         selectedFolderForAction = folderPaths[0];
         await downloadFolderAsZipOwner();
         return;
     }
 
-    // Lebih dari 1 item terpilih (file dan/atau folder) -> gabung jadi 1 ZIP.
     if (!window.JSZip) { showToast("Gagal memuat pustaka ZIP. Periksa koneksi internet Anda.", true); return; }
     sharedDownloadCancelled = false;
     globalAbortController = new AbortController();
 
-    // Kumpulkan dulu SEMUA file yang perlu diunduh + path relatifnya di dalam
-    // ZIP. File tunggal yang dipilih langsung diletakkan di root ZIP (pakai
-    // namanya sendiri), sedangkan isi tiap folder yang dipilih diletakkan
-    // mengikuti struktur path ASLI-nya, di dalam sub-folder bernama folder
-    // itu sendiri (persis strukturnya di Drive, bukan diratakan/di-flatten).
     const zipEntries = [];
     for (const id of fileIds) {
         const f = stateArray.active.find(x => x.id === id);
@@ -3350,18 +2755,17 @@ function confirmDeleteIndividualFile() {
         const fileId = selectedFileForAction.id;
         const idx = stateArray.active.findIndex(f => f.id === fileId);
         closeFileOptions();
-        
+
         if (idx !== -1) {
             showLoadingOverlay("Menghapus berkas...", false, false);
-            
+
             try {
                 const fileToMove = stateArray.active.splice(idx, 1)[0];
-                fileToMove.expireAt = new Date(serverNow_() + 30 * 24 * 60 * 60 * 1000).toISOString();
+                fileToMove.expireAt = wibIso_(serverNow_() + 30 * 24 * 60 * 60 * 1000);
                 stateArray.trash.push(fileToMove);
-                
-                // Tunggu request API selesai
+
                 await callGasAPI('delete_file', { fileId: fileId, ownerId: currentOwnerId });
-                
+
                 renderUI();
             } catch (error) {
                 showToast("Gagal menghapus berkas.", true);
@@ -3375,7 +2779,7 @@ async function processRestoreIndividualFile() {
     const fileId = selectedFileForAction.id;
     const format = selectedFileForAction.format;
     closeFileOptions();
-    
+
     showLoadingOverlay("Memulihkan...", false, false);
     try {
         if (format === 'sys_folder') {
@@ -3393,7 +2797,7 @@ async function confirmPermanentDelete() {
         const fileId = selectedFileForAction.id;
         const format = selectedFileForAction.format;
         closeFileOptions();
-        
+
         showLoadingOverlay("Menghapus permanen...", false, false);
         try {
             if (format === 'sys_folder') {
@@ -3421,9 +2825,9 @@ function processDeleteBulk() {
 
         try {
             let apiPromises = [];
-            
+
             ids.forEach(id => {
-                apiPromises.push(callGasAPI('delete_file', { fileId: id, ownerId: currentOwnerId })); 
+                apiPromises.push(callGasAPI('delete_file', { fileId: id, ownerId: currentOwnerId }));
             });
 
             for (const path of folderPaths) {
@@ -3432,7 +2836,7 @@ function processDeleteBulk() {
 
             if (apiPromises.length > 0) { await Promise.all(apiPromises); }
             clearSelection();
-            await syncData(); // Sinkronisasi otomatis pasca hapus besar-besaran
+            await syncData();
             showToast(`${total} item berhasil dipindahkan ke sampah.`, false);
         } catch (error) {
             showToast("Terjadi kesalahan saat menghapus data.", true);
@@ -3476,16 +2880,6 @@ function processPermanentDeleteBulk() {
 
 async function loadCardThumbnail(file, ext, containerId) {
     if (fileUrlCache['thumb_' + file.id]) {
-        // PATCH: card yang manggil fungsi ini BELUM tentu sudah nempel di
-        // DOM saat baris ini jalan (proses build card & insert ke DOM
-        // dilakukan terpisah). Kalau cache sudah ada, sebelumnya kode ini
-        // langsung cari elemennya SAAT ITU JUGA (masih sinkron) — jadi
-        // sering gagal nemu container-nya dan diam-diam nyerah, makanya
-        // thumbnail muncul pas pertama kali (network fetch kasih jeda
-        // waktu cukup buat DOM ke-insert dulu) tapi hilang begitu masuk
-        // folder lain lalu balik lagi (langsung kena jalur cache yang
-        // dieksekusi sebelum card sempat ke-insert). Kasih jeda 1 tick
-        // dulu supaya proses insert-ke-DOM yang lagi berjalan selesai.
         await Promise.resolve();
         return applyThumbToContainer(fileUrlCache['thumb_' + file.id], ext, containerId);
     }
@@ -3507,46 +2901,29 @@ async function loadCardThumbnail(file, ext, containerId) {
 }
 function applyThumbToContainer(url, ext, containerId) {
     const container = document.getElementById(containerId); if (!container) return;
-    // PATCH: sebelumnya <img> di sini tidak punya handler onerror sama
-    // sekali -- kalau thumbnail-nya ternyata gagal dimuat/rusak (mis. cache
-    // URL sudah kedaluwarsa, atau konten thumb-nya bukan gambar valid),
-    // browser cuma nampilin ikon "gambar pecah" dan diam untuk selamanya.
-    // Sekarang: begitu <img> gagal load, hapus entri cache URL-nya (biar
-    // percobaan berikutnya fetch ulang, bukan kepakai cache yang rusak
-    // terus-terusan) dan kembalikan tampilan ke ikon file biasa.
     const iconFallback = VIDEO_EXTENSIONS.has(ext) ? 'movie' : 'image';
     const onErrorAttr = `onerror="handleThumbLoadError(this, '${containerId}', '${iconFallback}')"`;
-    if (VIDEO_EXTENSIONS.has(ext)) { 
-        container.innerHTML = `<img src="${url}" style="width:100%; height:100%; object-fit:cover;" loading="lazy" ${onErrorAttr}><div class="video-play-overlay"><div class="play-badge"><span class="material-symbols-rounded">play_arrow</span></div></div>`; 
+    if (VIDEO_EXTENSIONS.has(ext)) {
+        container.innerHTML = `<img src="${url}" style="width:100%; height:100%; object-fit:cover;" loading="lazy" ${onErrorAttr}><div class="video-play-overlay"><div class="play-badge"><span class="material-symbols-rounded">play_arrow</span></div></div>`;
     }
-    else if (IMAGE_EXTENSIONS.has(ext)) { 
-        container.innerHTML = `<img src="${url}" alt="Thumb" loading="lazy" ${onErrorAttr}>`; 
+    else if (IMAGE_EXTENSIONS.has(ext)) {
+        container.innerHTML = `<img src="${url}" alt="Thumb" loading="lazy" ${onErrorAttr}>`;
     }
 }
 function handleThumbLoadError(imgEl, containerId, iconName) {
-    // Buang cache URL thumbnail yang ternyata gagal dimuat supaya tidak
-    // terus dipakai ulang di kartu/preview lain.
     for (const key in fileUrlCache) { if (fileUrlCache[key] === imgEl.src) delete fileUrlCache[key]; }
     const container = document.getElementById(containerId); if (!container) return;
     container.innerHTML = `<span class="material-symbols-rounded" style="font-size:42px;">${iconName}</span>`;
 }
 
-// ==========================================
-// UPLOAD MULTI-FILE SYSTEM
-// ==========================================
 function openUploadModal() {
     isUploadCancelled = false; uploadQueue = []; uploadDispatchList = []; renderUploadQueue();
-    // Jaga-jaga: pastikan dropzone & tombol Upload Semua selalu tampil lagi
-    // tiap kali modal ini dibuka -- kalau sesi sebelumnya sempat ditutup
-    // paksa (tombol X) di tengah upload, keduanya bisa ketinggalan
-    // tersembunyi kalau tidak direset eksplisit di sini.
     const btn = document.getElementById('btn-upload'); if (btn) { btn.style.display = ''; btn.disabled = false; }
     const dropzone = document.getElementById('upload-dropzone'); if (dropzone) dropzone.style.display = '';
     document.getElementById('upload-modal').style.display = 'flex';
 }
 function closeUploadModal() {
     isUploadCancelled = true;
-    // Batalkan SEMUA upload yang sedang berjalan bersamaan (bukan cuma 1 xhr seperti dulu).
     activeUploadXhrs.forEach(x => { try { x.abort(); } catch (e) {} });
     activeUploadXhrs.clear();
     if (currentActiveXhr) { currentActiveXhr.abort(); currentActiveXhr = null; }
@@ -3557,28 +2934,18 @@ function closeUploadModal() {
     sharedUploadActive = false;
 }
 
-// FIX: tombol "+" di halaman share sekarang jadi menu kecil (bukan langsung
-// buka upload) supaya viewer/editor dengan akses Edit juga bisa membuat
-// folder baru di sini, bukan cuma upload file.
 function openSharedFabMenu() {
     if (sharedUploadFabRole !== 'edit') { showToast("Anda tidak memiliki akses Edit di folder ini.", true); return; }
     document.getElementById('shared-fab-menu-modal').style.display = 'flex';
 }
 function closeSharedFabMenu() { document.getElementById('shared-fab-menu-modal').style.display = 'none'; }
 
-// Dipanggil dari tombol "+" di halaman share (viewer dengan akses Edit).
-// Modal upload yang sama dipakai ulang, tapi startMultiUpload() akan mengarahkan
-// penyimpanan metadata ke action 'shared_save_metadata' & folder tujuan = folder
-// yang sedang dibuka di halaman share, dengan file tetap tercatat milik pemilik share.
 function openSharedUploadModal() {
     if (sharedUploadFabRole !== 'edit') { showToast("Anda tidak memiliki akses Edit di folder ini.", true); return; }
     sharedUploadActive = true;
     openUploadModal();
 }
 
-// FIX: dulu pakai prompt() bawaan browser (tampilannya kasar/tidak konsisten
-// dengan UI app) -- sekarang pakai modal yang sama persis gayanya dengan
-// modal "Buat Folder" di drive sendiri.
 function openSharedCreateFolderModal() {
     if (sharedUploadFabRole !== 'edit') { showToast("Anda tidak memiliki akses Edit di folder ini.", true); return; }
     document.getElementById('shared-new-folder-name').value = '';
@@ -3617,9 +2984,6 @@ function handleMultiFileSelect(input) {
         const pureName = lastDot !== -1 ? rawName.substring(0, lastDot) : rawName;
         const item = {
             qid: ++uploadQueueSeq, file: file, customName: pureName, ext: ext,
-            // selected  = baru dipilih, belum ditekan tombol Upload (masih bisa dihapus/rename)
-            // queued    = sudah ditekan Upload, masih menunggu giliran slot worker kosong
-            // uploading -> done | error | cancelled
             status: 'selected',
             progressPercent: 0, loadedBytes: 0, statusText: '',
             previewUrl: null, thumbBlob: null,
@@ -3632,21 +2996,14 @@ function handleMultiFileSelect(input) {
     setTimeout(() => { input.value = ""; }, 500);
 }
 
-// PRATINJAU VISUAL KARTU ANTRIAN (gaya Google Drive): dibuat LANGSUNG dari
-// file lokal begitu dipilih, sebelum upload apa pun dimulai. Untuk video,
-// hasil capture frame ini disimpan di item.thumbBlob dan dipakai ULANG nanti
-// sebagai thumbnail server saat upload beneran jalan -- tidak digenerate 2x.
 function prepareQueueItemPreview(item) {
     const format = (item.ext || '').toLowerCase();
     if (IMAGE_EXTENSIONS.has(format)) {
-        // Preview instan dari file asli. Untuk RAW/HEIC yang browser tidak
-        // bisa decode native, <img> di kartunya akan gagal load -- fallback
-        // ke ikon ditangani lewat onerror di markup renderUploadQueue().
         item.previewUrl = URL.createObjectURL(item.file);
         renderUploadQueue();
     } else if (VIDEO_EXTENSIONS.has(format) || item.file.type.startsWith('video/')) {
         generateVideoThumbnail(item.file).then(blob => {
-            if (!blob || !uploadQueue.includes(item)) return; // batal kalau item sudah dihapus dari antrian
+            if (!blob || !uploadQueue.includes(item)) return;
             item.thumbBlob = blob;
             item.previewUrl = URL.createObjectURL(blob);
             renderUploadQueue();
@@ -3657,14 +3014,12 @@ function prepareQueueItemPreview(item) {
 function updateQueueName(index, newName) { if (uploadQueue[index]) uploadQueue[index].customName = newName; }
 function removeFromQueue(index) {
     const item = uploadQueue[index];
-    if (!item || item.status !== 'selected') return; // sudah ditekan Upload -- tidak boleh dihapus lagi
+    if (!item || item.status !== 'selected') return;
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
     uploadQueue.splice(index, 1);
     renderUploadQueue();
 }
 
-// Batalkan 1 file tertentu (baik yang masih "menunggu giliran" maupun yang
-// sedang aktif diupload) TANPA menghentikan file lain yang berjalan bersamaan.
 function cancelQueueItem(index) {
     const item = uploadQueue[index];
     if (!item || (item.status !== 'queued' && item.status !== 'uploading')) return;
@@ -3677,8 +3032,6 @@ function cancelQueueItem(index) {
     updateAggregateUploadUI();
 }
 
-// Ulangi upload untuk 1 file yang gagal/dibatalkan -- jalan independen, tidak
-// perlu menekan tombol Upload utama lagi ataupun mengganggu file lain.
 function retryQueueItem(index) {
     const item = uploadQueue[index];
     if (!item || (item.status !== 'error' && item.status !== 'cancelled')) return;
@@ -3700,9 +3053,6 @@ async function runSingleItemUpload(item) {
     if (ok) scheduleRemoveQueueItem(item.qid);
 }
 
-// FIX UI: file yang sudah selesai diupload otomatis hilang dari daftar 1 detik
-// kemudian, dengan animasi fade+collapse yang smooth (lihat .uq-card-removing
-// di style.css), bukan langsung dihapus tiba-tiba.
 function scheduleRemoveQueueItem(qid) {
     setTimeout(() => {
         const stillThere = uploadQueue.some(it => it.qid === qid);
@@ -3725,9 +3075,6 @@ function scheduleRemoveQueueItem(qid) {
     }, 1000);
 }
 
-// Update murah (tanpa re-render seluruh list) yang dipanggil berkali-kali per
-// detik selama chunk sedang jalan -- kalau pakai renderUploadQueue() penuh di
-// sini, <img> thumbnail akan reflow/flicker terus dan berat di HP low-end.
 function updateQueueItemProgress(qid, percent, statusText) {
     const bar = document.getElementById(`uq-bar-${qid}`);
     const txt = document.getElementById(`uq-text-${qid}`);
@@ -3735,18 +3082,11 @@ function updateQueueItemProgress(qid, percent, statusText) {
     if (txt && statusText !== undefined) txt.innerText = statusText;
 }
 
-// Ringkasan keseluruhan (dulu cuma nunjukkin 1 file yang lagi jalan; sekarang
-// dihitung dari SEMUA file di antrian -- gabungan byte yang sudah terkirim
-// dibagi total byte semua file, supaya tetap akurat walau beberapa file
-// jalan bersamaan).
 function updateAggregateUploadUI() {
     const progressBar = document.getElementById('upload-progress-bar');
     const percentEl = document.getElementById('upload-percentage');
     const fileNameText = document.getElementById('upload-filename');
     if (!progressBar && !percentEl && !fileNameText) return;
-    // Pakai snapshot dispatch list kalau sedang ada upload batch jalan, supaya
-    // total tidak berubah-ubah gara-gara file "Selesai" otomatis menghilang
-    // dari uploadQueue (lihat scheduleRemoveQueueItem).
     const refList = uploadDispatchList.length > 0 ? uploadDispatchList : uploadQueue;
     let totalBytes = 0, loadedBytes = 0, doneCount = 0, errorCount = 0, uploadingCount = 0;
     refList.forEach(it => {
@@ -3774,8 +3114,6 @@ function renderUploadQueue() {
 
         let statusHTML;
         if (qItem.status === 'selected') {
-            // Belum ditekan Upload -- jangan tampilkan status "antrean" apa pun,
-            // cukup thumbnail + nama + format + ukuran (lihat card di bawah).
             statusHTML = '';
         } else if (qItem.status === 'done') {
             statusHTML = `<div class="uq-status uq-status-done"><span class="material-symbols-rounded" style="font-size:15px;">check_circle</span> Selesai</div>`;
@@ -3787,7 +3125,7 @@ function renderUploadQueue() {
             statusHTML = `
                 <div class="progress-track" style="height:5px; margin-top:6px;"><div class="progress-fill is-uploading" id="uq-bar-${qItem.qid}" style="width:${qItem.progressPercent || 0}%;"></div></div>
                 <div class="uq-status" id="uq-text-${qItem.qid}" style="margin-top:3px;">${escapeHtml(qItem.statusText || 'Mengunggah...')}</div>`;
-        } else { // 'queued' -- sudah ditekan Upload, masih menunggu slot worker kosong
+        } else {
             statusHTML = `<div class="uq-status uq-status-queued"><span class="material-symbols-rounded" style="font-size:15px;">schedule</span> Menunggu giliran</div>`;
         }
 
@@ -3799,8 +3137,6 @@ function renderUploadQueue() {
                </div>`
             : `<div class="uq-name">${nameExtHTML_(qItem.customName, qItem.ext)}</div>`;
 
-        // FIX UI: satu status "selesai" saja (baris teks + ikon di bawah nama),
-        // jadi TIDAK ada lagi ikon centang duplikat di sisi kanan kartu.
         let actionHTML;
         if (qItem.status === 'selected') {
             actionHTML = `<button class="icon-btn" style="color:var(--danger); padding:8px; background:var(--danger-light); border-radius:var(--radius-sm); flex-shrink:0;" onclick="removeFromQueue(${index})" title="Hapus"><span class="material-symbols-rounded" style="font-size:18px;">delete</span></button>`;
@@ -3808,7 +3144,7 @@ function renderUploadQueue() {
             actionHTML = `<button class="icon-btn" style="color:var(--text-muted); padding:8px; border-radius:var(--radius-sm); flex-shrink:0;" onclick="cancelQueueItem(${index})" title="Batalkan"><span class="material-symbols-rounded" style="font-size:18px;">close</span></button>`;
         } else if (qItem.status === 'error' || qItem.status === 'cancelled') {
             actionHTML = `<button class="icon-btn" style="color:var(--primary); padding:8px; background:var(--primary-light,rgba(52,211,153,0.12)); border-radius:var(--radius-sm); flex-shrink:0;" onclick="retryQueueItem(${index})" title="Ulangi"><span class="material-symbols-rounded" style="font-size:18px;">refresh</span></button>`;
-        } else { // 'done'
+        } else {
             actionHTML = '';
         }
 
@@ -3827,29 +3163,17 @@ function renderUploadQueue() {
     container.innerHTML = htmlContent;
 }
 
-// Dipakai sebagai patokan kecepatan fallback lintas-chunk: begitu 1 chunk berhasil
-// mengirim event progress asli, kecepatan itu dipakai untuk menaksir chunk berikutnya
-// jika event asli ternyata tidak muncul lagi (umum terjadi di sebagian WebView HP).
 let lastKnownUploadSpeedBps = 0;
 
 function uploadChunkXHR(formData, startBytes, totalFileSize, onProgress, forceWorker, item) {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         activeUploadXhrs.add(xhr);
-        if (item) item.activeXhr = xhr; // dipakai tombol Batalkan per-file untuk abort xhr ini
-        
-        // PATCH: sebelumnya SELALU acak (getRandomWorker()), jadi kalau chunk ini
-        // sedang di-retry gara-gara worker pertama gagal, ada kemungkinan (1/N)
-        // random-nya balik lagi ke worker yang SAMA yang baru saja gagal --
-        // retry jadi percuma. forceWorker (opsional) dipakai oleh pemanggil
-        // (loop retry di startMultiUpload) untuk MEMAKSA worker tertentu yang
-        // BEDA dari percobaan sebelumnya. Kalau tidak diisi, perilaku lama
-        // (acak) tetap dipakai -- tidak mengubah pemanggil lain (mis. upload
-        // thumbnail) yang belum diupdate untuk kirim parameter ini.
+        if (item) item.activeXhr = xhr;
+
         const activeWorker = forceWorker || getRandomWorker();
         const uploadUrl = `${STORE_URL}/upload`;
-        
-        // Ubah target POST ke Worker Anda
+
         xhr.open("POST", uploadUrl);
 
         const docBlob = (typeof formData.get === 'function') ? formData.get('document') : null;
@@ -3859,12 +3183,12 @@ function uploadChunkXHR(formData, startBytes, totalFileSize, onProgress, forceWo
         let lastLoaded = 0;
 
         const emit = (loadedInChunk) => {
-            if (loadedInChunk < lastLoaded) return; // jangan pernah mundur
+            if (loadedInChunk < lastLoaded) return;
             lastLoaded = loadedInChunk;
             const loadedTotal = startBytes + loadedInChunk;
             if (typeof onProgress === 'function') onProgress(loadedTotal, totalFileSize);
         };
-        
+
         xhr.upload.onprogress = (e) => {
             gotRealEvent = true;
             const elapsed = (Date.now() - sendStart) / 1000;
@@ -3872,12 +3196,6 @@ function uploadChunkXHR(formData, startBytes, totalFileSize, onProgress, forceWo
             emit(e.loaded || 0);
         };
 
-        // FALLBACK: sebagian browser/WebView (terutama di HP) tidak pernah memicu
-        // xhr.upload.onprogress sama sekali, sehingga progress bar diam di 0% terus
-        // walau upload sebenarnya berjalan. Timer ini menaksir progres berdasarkan
-        // kecepatan chunk sebelumnya (atau asumsi awal 300KB/s), dibatasi maksimal
-        // 95% dari ukuran chunk ini sampai server benar-benar mengonfirmasi selesai,
-        // supaya tidak pernah "berbohong" sudah selesai lebih dulu.
         const fallbackSpeed = lastKnownUploadSpeedBps > 0 ? lastKnownUploadSpeedBps : (300 * 1024);
         const fallbackTimer = setInterval(() => {
             if (gotRealEvent) { clearInterval(fallbackTimer); return; }
@@ -3885,16 +3203,10 @@ function uploadChunkXHR(formData, startBytes, totalFileSize, onProgress, forceWo
             const estLoaded = Math.min(chunkSize * 0.95, fallbackSpeed * elapsed);
             emit(estLoaded);
         }, 350);
-        
-        xhr.onload = () => { 
+
+        xhr.onload = () => {
             clearInterval(fallbackTimer);
-            activeUploadXhrs.delete(xhr); 
-            // FIX: sebelumnya kalau gagal cuma dilempar "HTTP 400" doang -- gak
-            // kelihatan ALASAN aslinya (Telegram/Cloudflare biasanya balikin body
-            // JSON berisi description yang jelas, mis. "Bad Request: file must be
-            // non-empty" atau semacamnya). Sekarang badan responsnya ikut dibaca
-            // dan ditampilkan, biar pesan errornya kelihatan penyebab pastinya --
-            // bukan cuma kode status doang.
+            activeUploadXhrs.delete(xhr);
             if (item && item.activeXhr === xhr) item.activeXhr = null;
             if (xhr.status !== 200) {
                 let detail = '';
@@ -3904,118 +3216,90 @@ function uploadChunkXHR(formData, startBytes, totalFileSize, onProgress, forceWo
                 } catch (e) { detail = (xhr.responseText || '').slice(0, 200); }
                 return reject(new Error('HTTP ' + xhr.status + (detail ? (': ' + detail) : '')));
             }
-            try { 
-                const json = JSON.parse(xhr.responseText); 
-                if (!json.ok) return reject(new Error('Error Telegram: ' + (json.description || JSON.stringify(json)).toString().slice(0,200))); 
-                emit(chunkSize); // pastikan chunk ini genap 100% begitu server konfirmasi sukses
-                resolve(json); 
-            } catch (e) { reject(e); } 
+            try {
+                const json = JSON.parse(xhr.responseText);
+                if (!json.ok) return reject(new Error('Error Telegram: ' + (json.description || JSON.stringify(json)).toString().slice(0,200)));
+                emit(chunkSize);
+                resolve(json);
+            } catch (e) { reject(e); }
         };
-        
+
         xhr.onerror = () => { clearInterval(fallbackTimer); activeUploadXhrs.delete(xhr); if (item && item.activeXhr === xhr) item.activeXhr = null; reject(new Error('Koneksi terputus saat mengunggah')); };
         xhr.onabort = () => { clearInterval(fallbackTimer); activeUploadXhrs.delete(xhr); if (item && item.activeXhr === xhr) item.activeXhr = null; reject(new Error('Upload dibatalkan.')); };
-        
+
         xhr.send(formData);
     });
 }
 
-
 function generateVideoThumbnail(file) {
     return new Promise((resolve) => {
         const video = document.createElement('video');
-        video.style.position = 'fixed'; video.style.top = '-9999px'; 
+        video.style.position = 'fixed'; video.style.top = '-9999px';
         video.style.width = '1px'; video.style.height = '1px';
         video.muted = true; video.playsInline = true;
-        
+
         const url = URL.createObjectURL(file);
         let isResolved = false; let timeoutId;
-        
-        const cleanup = (result) => { 
-            if (isResolved) return; 
-            isResolved = true; 
-            clearTimeout(timeoutId); 
-            URL.revokeObjectURL(url); 
-            if (video.parentNode) video.parentNode.removeChild(video); 
-            resolve(result); 
+
+        const cleanup = (result) => {
+            if (isResolved) return;
+            isResolved = true;
+            clearTimeout(timeoutId);
+            URL.revokeObjectURL(url);
+            if (video.parentNode) video.parentNode.removeChild(video);
+            resolve(result);
         };
-        
-        timeoutId = setTimeout(() => cleanup(null), 8000); 
-        
-        video.addEventListener('loadeddata', () => { 
-            try { 
-                // Mengambil persis di 100ms (0.1 detik) sesuai permintaan Anda
-                video.currentTime = 0.1; 
-            } catch (e) { cleanup(null); } 
+
+        timeoutId = setTimeout(() => cleanup(null), 8000);
+
+        video.addEventListener('loadeddata', () => {
+            try {
+                video.currentTime = 0.1;
+            } catch (e) { cleanup(null); }
         });
-        
+
         video.addEventListener('seeked', () => {
             if (isResolved) return;
-            
-            // Jeda 400ms dipertahankan agar HP selesai me-render frame ke memori sebelum difoto
+
             setTimeout(() => {
                 try {
                     const canvas = document.createElement('canvas');
                     let w = video.videoWidth || 640; let h = video.videoHeight || 360;
-                    
-                    if (w > 800 || h > 800) { 
-                        const ratio = Math.min(800 / w, 800 / h); 
-                        w = Math.round(w * ratio); h = Math.round(h * ratio); 
+
+                    if (w > 800 || h > 800) {
+                        const ratio = Math.min(800 / w, 800 / h);
+                        w = Math.round(w * ratio); h = Math.round(h * ratio);
                     }
-                    
+
                     canvas.width = w; canvas.height = h;
-                    const ctx = canvas.getContext('2d'); 
-                    
+                    const ctx = canvas.getContext('2d');
+
                     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-                    
-                    // FIX #2: thumbnail disimpan sebagai WEBP (bukan JPEG) dan dijamin
-                    // maksimal 5MB lewat convertImageToWebP yang sudah dipakai untuk
-                    // thumbnail gambar, supaya konsisten & ringan saat di-load.
+
                     canvas.toBlob(async (blob) => {
                         if (!blob) return cleanup(null);
                         try {
-                            // canvas.toBlob() di atas SUDAH PASTI menghasilkan JPEG yang valid
-                            // (baru dibuat dari frame video, bukan file luar yang tidak jelas
-                            // asalnya) -- jadi kalau convertImageToWebP gagal/null (kompresi
-                            // webp-nya yang gagal, bukan gambarnya yang rusak), tetap pakai
-                            // JPEG mentah ini apa adanya daripada dibuang jadi null.
                             const converted = await convertImageToWebP(blob, 5 * 1024 * 1024);
                             cleanup(converted || blob);
                         }
                         catch (e) { cleanup(blob); }
                     }, 'image/jpeg', 0.9);
                 } catch (e) { cleanup(null); }
-            }, 400); 
+            }, 400);
         });
-        
-        video.addEventListener('error', () => cleanup(null)); 
+
+        video.addEventListener('error', () => cleanup(null));
         video.addEventListener('abort', () => cleanup(null));
-        video.src = url; 
-        document.body.appendChild(video); 
+        video.src = url;
+        document.body.appendChild(video);
         video.load();
     });
 }
 
-
-
-// ==========================================
-// FIX BESAR: UPLOAD PARALEL + KARTU VISUAL PER FILE (gaya Google Drive)
-// Dulu: 1 file diupload dulu sampai selesai, baru lanjut ke file berikutnya
-// (while-loop sekuensial), dan UI-nya cuma 1 progress bar teks global yang
-// dipakai bergantian untuk file yang sedang jalan.
-// Sekarang: sampai MAX_CONCURRENT_UPLOADS file diupload BERSAMAAN (worker
-// pool), sisanya otomatis "menunggu giliran" dan langsung lanjut begitu ada
-// slot kosong. Tiap file punya kartu sendiri (thumbnail/ikon + progress bar +
-// status sendiri) di renderUploadQueue(), bukan cuma teks nama+persentase.
-// ==========================================
 async function startMultiUpload() {
     if (uploadQueue.length === 0) return showToast("Pilih file terlebih dahulu!", true);
     if (isUploadInProgress) return;
 
-    // PATCH: DETEKSI FILE 0 BYTE SEBELUM DIKIRIM -- dulu dicek di tengah
-    // while-loop sekuensial; sekarang semua file jalan berbarengan jadi
-    // validasi ini harus selesai duluan, sebelum satu pun worker dimulai.
-    // Hanya berlaku untuk file yang BELUM pernah dicoba ('selected') --
-    // file yang sudah done/error/cancelled/queued dibiarkan apa adanya.
     for (let i = uploadQueue.length - 1; i >= 0; i--) {
         const it = uploadQueue[i];
         if (it.status !== 'selected') continue;
@@ -4026,10 +3310,6 @@ async function startMultiUpload() {
             uploadQueue.splice(i, 1);
         }
     }
-    // Antrean pengiriman: HANYA file yang baru dipilih & belum pernah dicoba.
-    // Dipakai sebagai snapshot stabil untuk worker pool -- terpisah dari
-    // uploadQueue (yang dipakai buat render & bisa menyusut duluan begitu
-    // ada file yang selesai & menghilang -- lihat scheduleRemoveQueueItem).
     const dispatchList = uploadQueue.filter(it => it.status === 'selected');
     if (dispatchList.length === 0) return;
 
@@ -4039,13 +3319,6 @@ async function startMultiUpload() {
 
     const btn = document.getElementById('btn-upload');
     btn.disabled = true;
-    // FIX UI: dulu tombol ini cuma di-disable (tetap kelihatan abu-abu), dan
-    // area "Klik untuk memilih file" tetap aktif -- pengguna masih bisa
-    // menambah file baru di tengah proses upload yang berjalan, bikin
-    // antrean & progress campur aduk. Sekarang KEDUANYA disembunyikan total
-    // begitu upload dimulai, dan baru dimunculkan lagi setelah SEMUA file di
-    // antrean ini selesai diproses (baik semuanya sukses, sebagian gagal,
-    // maupun dibatalkan) -- lihat ujung startMultiUpload().
     btn.style.display = 'none';
     const dropzone = document.getElementById('upload-dropzone');
     if (dropzone) dropzone.style.display = 'none';
@@ -4070,7 +3343,6 @@ async function startMultiUpload() {
             const myIndex = nextIndex++;
             if (myIndex >= dispatchList.length) return;
             const item = dispatchList[myIndex];
-            // Sudah dibatalkan sebelum sempat giliran diproses -- lewati saja.
             if (item.status === 'cancelled' || item.cancelRequested) continue;
             item.status = 'uploading';
             renderUploadQueue();
@@ -4091,8 +3363,6 @@ async function startMultiUpload() {
     await Promise.all(runners);
     uploadDispatchList = [];
 
-    // Semua file di antrean ini sudah selesai diproses -- munculkan lagi UI
-    // pemilihan file & tombol upload (lihat catatan FIX UI di awal fungsi).
     btn.style.display = ''; btn.disabled = false;
     if (dropzone) dropzone.style.display = '';
 
@@ -4115,9 +3385,6 @@ async function startMultiUpload() {
         }
         isUploadInProgress = false;
         if (failCount > 0) {
-            // Ada file gagal/dibatalkan -- modal TETAP terbuka supaya pengguna
-            // bisa menekan tombol "Ulangi" per file (lihat retryQueueItem),
-            // bukan langsung ditutup & dibuang begitu saja.
             renderUploadQueue();
         } else {
             setTimeout(() => { closeUploadModal(); box.style.display = 'none'; uploadQueue = []; }, 1400);
@@ -4125,16 +3392,6 @@ async function startMultiUpload() {
     }
 }
 
-// Logika 1 file (thumbnail -> chunk upload dgn retry lintas-worker -> simpan
-// metadata), diekstrak dari startMultiUpload lama. Dipanggil dari beberapa
-// "worker" sekaligus di atas -- jadi TIDAK BOLEH menulis ke elemen UI tunggal
-// (dulu sText/percentEl/fileNameText global); semua status/progress ditulis
-// ke kartu milik file ini sendiri lewat item & updateQueueItemProgress(qid,..).
-// Return true = sukses, false = gagal (file lain di antrian tetap lanjut).
-// Pembungkus: kalau upload GAGAL/DIBATALKAN setelah metadata sempat dikirim
-// (termasuk kasus 'gagal palsu' -- request sampai di server tapi balasannya
-// hilang), baris sisa di sheet dihapus (1 baris utuh, bukan dikosongkan,
-// supaya data di bawahnya naik sendiri) lewat action 'cleanup_upload'.
 async function processQueueItem(item, currentIdx, totalFiles) {
     item.metaAttempted = false; item.uploadFileId = null; item.paused = false;
     const isShared = sharedUploadActive, shareId = sharedUploadShareId, viewerUid = sharedUploadViewerUid, ownerId = currentOwnerId;
@@ -4165,24 +3422,15 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
     const uniqueId = 'FILE_' + serverNow_() + '_' + item.qid;
     item.uploadFileId = uniqueId;
     const prefix = totalFiles > 1 ? `[${currentIdx}/${totalFiles}] ` : '';
-    let itemCancelled = false; // FIX: dulu 1 chunk gagal total (semua worker dicoba & tetap gagal)
-                                // langsung men-set isUploadCancelled GLOBAL, jadi ikut menghentikan
-                                // file lain yang sedang berbarengan diupload. Sekarang kegagalan
-                                // fatal hanya menghentikan FILE INI -- file lain tetap lanjut.
+    let itemCancelled = false;
 
     const setStatusText = (txt) => { item.statusText = txt; updateQueueItemProgress(item.qid, item.progressPercent, txt); };
     setStatusText(`${prefix}Menyiapkan...`);
 
     let thumbTelegramId = null;
 
-    // =====================================
-    // PENANGANAN THUMBNAIL VIDEO
-    // =====================================
     if (fileInput.type.startsWith('video/') || VIDEO_EXTENSIONS.has(format)) {
         setStatusText(`${prefix}Membuat thumbnail video...`);
-        // Kalau preview kartu di antrian SUDAH digenerate saat file dipilih
-        // (lihat prepareQueueItemPreview), pakai ulang blob yang sama persis
-        // -- tidak perlu capture frame video 2x untuk hal yang identik.
         let thumbBlob = item.thumbBlob || await generateVideoThumbnail(fileInput);
 
         if (isUploadCancelled || item.cancelRequested) return false;
@@ -4205,9 +3453,6 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
             item.thumbAbortController = null;
         }
     }
-    // =====================================
-    // PENANGANAN THUMBNAIL GAMBAR
-    // =====================================
     else if (IMAGE_EXTENSIONS.has(format)) {
         setStatusText(`${prefix}Menyiapkan preview image...`);
         let previewBlob = null;
@@ -4233,7 +3478,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
                         ]);
                     } catch (e) { previewBlob = null; }
                 }
-            } catch (e) { /* memang tidak ada preview JPEG apa pun yang bisa ditemukan di file ini */ }
+            } catch (e) { }
         }
 
         if (!previewBlob && extractedJpegFallback) previewBlob = extractedJpegFallback;
@@ -4265,18 +3510,11 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
     let bytesSoFar = 0;
     let fileStartTime = Date.now();
 
-    // ==========================================
-    // FIX #8: RETRY PER-CHUNK LINTAS WORKER (lihat penjelasan panjang di versi
-    // lama) -- perilakunya dipertahankan persis sama di sini, cuma dipindah
-    // jadi milik 1 file/1 pemanggilan fungsi ini.
-    // ==========================================
     const CHUNK_MAX_ATTEMPTS = Math.max(3, WORKER_POOL.length * 2);
     for (let i = 0; i < totalChunks; i++) {
         if (isUploadCancelled || itemCancelled || item.cancelRequested) break;
         let chunkBlob = fileInput.slice(i * CHUNK_SIZE, Math.min((i + 1) * CHUNK_SIZE, fileInput.size));
 
-        // PATCH: WORKAROUND BUG SAFARI/WEBKIT (lihat penjelasan versi lama) --
-        // paksa baca semua byte ke memori dulu sebelum dipakai di FormData.
         try {
             const buf = await chunkBlob.arrayBuffer();
             if (!buf || buf.byteLength === 0) {
@@ -4300,7 +3538,6 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
         chunkResult = null; chunkErr = null;
         for (let attempt = 0; attempt < CHUNK_MAX_ATTEMPTS; attempt++) {
             if (isUploadCancelled || itemCancelled || item.cancelRequested) break;
-            // FormData harus dibuat baru tiap percobaan -- lihat catatan versi lama.
             const fd = new FormData();
             fd.append('chat_id', TELEGRAM_CHAT_ID);
             fd.append('document', chunkBlob, `part_${i + 1}.dat`);
@@ -4334,7 +3571,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
                     updateAggregateUploadUI();
                 }, targetWorker, item);
                 chunkErr = null;
-                break; // sukses, keluar dari loop retry chunk ini
+                break;
             } catch (e) {
                 chunkErr = e;
                 if (attempt < CHUNK_MAX_ATTEMPTS - 1 && !isUploadCancelled && !itemCancelled && !item.cancelRequested) {
@@ -4353,7 +3590,6 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
         // JEDA di sini, lalu lanjut dari bagian yang sama begitu tersambung.
         pauseRounds++;
         item.paused = true;
-        // PATCH: tampilkan error ASLI + jeda bertahap untuk 429/5xx (hormati "retry after" Telegram)
         if (httpLimit) {
             const ra = errMsg.match(/retry after (\d+)/i);
             const detik = ra ? Math.min(120, Number(ra[1]) + 1) : Math.min(60, 5 * Math.pow(2, pauseRounds - 1));
@@ -4368,7 +3604,6 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
         updateAggregateUploadUI();
         const tWait0 = Date.now();
         const backOnline = await waitForConnection_(() => isUploadCancelled || itemCancelled || item.cancelRequested);
-        // pulih instan tapi upload tetap gagal terus = masalahnya bukan koneksi (URL/Worker), jangan loop selamanya
         if (Date.now() - tWait0 < 4000 && !httpLimit) fastRounds++; else fastRounds = 0;
         item.paused = false;
         if (!backOnline) break;
@@ -4399,11 +3634,8 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
     if (itemCancelled) return false;
     if (item.cancelRequested) return false;
 
-    // Tanggal unggah disimpan di chunk pertama.
-    // Properti tambahan ini diabaikan kode lain yang hanya membaca part/telegramFileId,
-    // jadi tidak perlu mengubah GAS / skema database.
     if (uploadedChunks.length) {
-        uploadedChunks[0].up = serverNow_();
+        uploadedChunks[0].up = wibIso_(serverNow_());
     }
     item.metaAttempted = true;
     setStatusText(`${prefix}Menyimpan metadata...`);
@@ -4416,9 +3648,8 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
     const metaPayload = isSharedUp
         ? { fileId: uniqueId, customName: customName, originalName: fileInput.name, format: format, folder: folderTarget, fileSize: fileInput.size, totalChunks: totalChunks, chunks: uploadedChunks, thumbId: thumbTelegramId, shareId: shareIdUp, viewerUid: viewerUidUp }
         : { fileId: uniqueId, customName: customName, originalName: fileInput.name, format: format, folder: folderTarget, fileSize: fileInput.size, totalChunks: totalChunks, chunks: uploadedChunks, thumbId: thumbTelegramId, ownerId: currentOwnerId };
-    metaPayload.reqId = newReqId_(); // sama di semua percobaan ulang -> server tidak menulis 2x
+    metaPayload.reqId = newReqId_();
 
-    // Jalur 1: kirim metadata (jeda & ulang otomatis kalau koneksi putus).
     const aborted = () => isUploadCancelled || item.cancelRequested;
     const savePromise = (async () => {
         let r;
@@ -4437,17 +3668,14 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
         }
     })().then(r => ({ kind: 'save', r })).catch(e => ({ kind: 'save', r: { success: false, message: (e && e.message) || 'Gagal.' } }));
 
-    // Jalur 2 (pengintai): begitu barisnya BENAR2 sudah muncul di sheet, berarti
-    // data sudah lengkap & file sudah tampil -> langsung sukses, tanpa menunggu
-    // balasan server dan tanpa verifikasi tambahan.
     let watching = true;
     const watchPromise = (async () => {
         await sleep(900);
         while (watching && !aborted()) {
             try {
-                const raw = await fetchRawSheets();
-                if ((raw.sheet1Rows || []).some(r => String(r[0] || '').trim() === uniqueId)) return { kind: 'seen' };
-            } catch (e) { /* abaikan, coba lagi */ }
+                const raw = await fetchRawData_();
+                if ((raw.fileRows || []).some(r => String(r[0] || '').trim() === uniqueId)) return { kind: 'seen' };
+            } catch (e) { }
             await sleep(1200);
         }
         return { kind: 'stopped' };
@@ -4460,7 +3688,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
     if (first.kind === 'seen') {
         pushToLocalCache();
         item.progressPercent = 100;
-        return true; // sukses langsung -- sisa request di latar belakang diabaikan
+        return true;
     }
 
     const metaRes = first.r;
@@ -4471,8 +3699,6 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
     }
     if (metaRes && metaRes.cancelled) return false;
 
-    // Respons gagal: cek SEKALI apakah barisnya ternyata sudah tersimpan
-    // (balasan hilang tapi datanya masuk) sebelum dinyatakan gagal.
     const verifyRes = isSharedUp
         ? await callGasAPI('get_chunks', { fileId: uniqueId, shareId: shareIdUp, viewerUid: viewerUidUp })
         : await callGasAPI('get_chunks', { fileId: uniqueId, ownerId: currentOwnerId });
@@ -4490,9 +3716,6 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
 function openCreateFolderModal() { document.getElementById('folder-modal').style.display = 'flex'; }
 function closeCreateFolderModal() { document.getElementById('folder-modal').style.display = 'none'; }
 
-// ==========================================
-// SHARING SYSTEM
-// ==========================================
 // Snapshot pengaturan yang tersimpan. Link ditampilkan selama pengaturan di layar SAMA dengan
 // kondisi tersimpan (mis. item turunan yang sudah publik karena folder induknya) -- tidak perlu
 // menekan Simpan. Link baru disembunyikan kalau pengguna benar-benar mengubah sesuatu.
@@ -4512,22 +3735,20 @@ function shareUnchanged_() {
 async function openShareModal(itemType) {
     closeFileOptions(); closeFolderOptions();
     let targetId = itemType === 'file' ? selectedFileForAction.id : selectedFolderForAction;
-    
-    let itemObj = itemType === 'folder' 
-        ? stateArray.folders.find(f => f.path === targetId) 
+
+    let itemObj = itemType === 'folder'
+        ? stateArray.folders.find(f => f.path === targetId)
         : stateArray.active.find(f => f.id === targetId);
-    
+
     shareCtx = { itemType: itemType, itemId: targetId, privacy: 'private', allowedUsers: [], shareId: null, isDirty: false, linkRole: 'view' };
-    
+
     if (itemObj && itemObj.shareInfo) {
         shareCtx.privacy = itemObj.shareInfo.privacy;
-        shareCtx.shareId = itemObj.shareInfo.isInherited ? null : itemObj.shareInfo.shareId; 
+        shareCtx.shareId = itemObj.shareInfo.isInherited ? null : itemObj.shareInfo.shareId;
         shareCtx.linkRole = itemObj.shareInfo.linkRole === 'edit' ? 'edit' : 'view';
         try { shareCtx.allowedUsers = JSON.parse(itemObj.shareInfo.allowedUsers || '[]'); } catch(e){}
         shareCtx.allowedUsers = shareCtx.allowedUsers.map(u => ({ uid: u.uid, username: u.username, role: u.role === 'edit' ? 'edit' : 'view' }));
     }
-    // Folder/file di dalam folder yang sudah dibagikan (akses mengikuti induk): tampilkan link khususnya
-    // seperti saat akses dibuka ke publik. Linknya memakai kode folder induk, jadi ikut berubah realtime.
     shareCtx.inheritedLink = '';
     if (itemObj && itemObj.shareInfo && itemObj.shareInfo.isInherited && itemObj.shareInfo.shareId && itemObj.shareInfo.privacy !== 'private') {
         if (itemType === 'folder') shareCtx.inheritedLink = deepLinkFor_(itemObj.shareInfo.shareId, itemObj.id, targetId, '');
@@ -4539,44 +3760,31 @@ async function openShareModal(itemType) {
     }
     shareCtx.orig = snapshotShareCtx_();
 
-    let displayName = itemType === 'file' 
-        ? (selectedFileForAction.name + (selectedFileForAction.format ? '.' + selectedFileForAction.format : '')) 
+    let displayName = itemType === 'file'
+        ? (selectedFileForAction.name + (selectedFileForAction.format ? '.' + selectedFileForAction.format : ''))
         : targetId.split('/').pop();
-        
+
     setNameExt_(document.getElementById('share-modal-title'),
         itemType === 'file' ? selectedFileForAction.name : targetId.split('/').pop(),
         itemType === 'file' ? selectedFileForAction.format : '', 'Bagikan "', '"');
     document.getElementById('share-modal').style.display = 'flex';
     document.getElementById('share-link-box').style.display = 'none';
-    
-    renderShareModalState(); 
-}
-function setShareFormLocked(locked) {
-    const select = document.getElementById('share-privacy-select');
-    const saveBtn = document.getElementById('share-save-btn');
-    const searchInput = document.getElementById('share-user-search');
-    if (select) select.disabled = locked;
-    if (saveBtn) saveBtn.disabled = locked;
-    if (searchInput) searchInput.disabled = locked;
-    const panel = document.getElementById('share-modal-body');
-    if (panel) panel.style.opacity = locked ? '0.5' : '1';
+
+    renderShareModalState();
 }
 function closeShareModal() { document.getElementById('share-modal').style.display = 'none'; document.getElementById('user-search-results').style.display = 'none'; }
 
-function selectPrivacy(privacy) { 
-    shareCtx.privacy = privacy; 
+function selectPrivacy(privacy) {
+    shareCtx.privacy = privacy;
     shareCtx.isDirty = true;
-    renderShareModalState(); 
+    renderShareModalState();
 }
 function toggleLinkRole() {
-    // Balikkan nilainya: jika edit jadi view, jika view jadi edit
     shareCtx.linkRole = shareCtx.linkRole === 'edit' ? 'view' : 'edit';
     shareCtx.isDirty = true;
-    
-    // Panggil fungsi render untuk memperbarui warna tombol dan teks
-    renderShareModalState(); 
-}
 
+    renderShareModalState();
+}
 
 function toggleUserRole(idx) {
     const u = shareCtx.allowedUsers[idx]; if (!u) return;
@@ -4593,22 +3801,21 @@ const PRIVACY_DESC = {
 function renderShareModalState() {
     const select = document.getElementById('share-privacy-select');
     if (select) select.value = shareCtx.privacy;
-    
+
     const descEl = document.getElementById('share-privacy-desc');
     if (descEl) descEl.innerText = PRIVACY_DESC[shareCtx.privacy] || '';
-    
+
     const restrictedPanel = document.getElementById('share-restricted-panel');
     if (restrictedPanel) restrictedPanel.style.display = shareCtx.privacy === 'restricted' ? 'block' : 'none';
 
     const linkRolePanel = document.getElementById('share-link-role-panel');
     if (linkRolePanel) {
         linkRolePanel.style.display = shareCtx.privacy === 'link' ? 'flex' : 'none';
-        
-        // Logika Update Tombol Toggle (Lihat / Edit)
+
         const roleBtn = document.getElementById('share-link-role-btn');
         const roleIcon = document.getElementById('share-link-role-icon');
         const roleText = document.getElementById('share-link-role-text');
-        
+
         if (roleBtn) {
             if (shareCtx.linkRole === 'edit') {
                 roleBtn.classList.add('is-edit');
@@ -4646,7 +3853,6 @@ function renderShareModalState() {
     }
 }
 
-
 document.addEventListener('click', (e) => {
     const searchBox = document.getElementById('user-search-results');
     const searchInput = document.getElementById('share-user-search');
@@ -4663,7 +3869,6 @@ function renderAllowedUsersList() {
     shareCtx.allowedUsers.forEach((u, idx) => {
         const isEdit = u.role === 'edit';
         const row = document.createElement('div'); row.className = 'allowed-user-row';
-        // FIX #5: username orang lain (bisa didaftarkan siapa saja) -> escape dulu.
         row.innerHTML = `
             <div class="allowed-user-info">
                 <div class="user-avatar"><span class="material-symbols-rounded" style="font-size:18px;">person</span></div>
@@ -4701,7 +3906,6 @@ function onShareUserSearchInput() {
                 if (shareCtx.allowedUsers.some(a => a.uid === u.uid)) return;
 
                 const item = document.createElement('div'); item.className = 'user-search-item';
-                // FIX #5: escape username sebelum ditaruh di innerHTML.
                 item.innerHTML = `
                     <div class="user-avatar"><span class="material-symbols-rounded" style="font-size:20px;">person</span></div>
                     <div class="user-details">
@@ -4721,7 +3925,7 @@ function onShareUserSearchInput() {
         } else {
             box.innerHTML = '<div style="padding:16px; text-align:center; color:var(--text-muted); font-size:13px;">Pengguna tidak ditemukan.</div>';
         }
-    }, 350); 
+    }, 350);
 }
 
 function addUserToShareList(user) {
@@ -4735,16 +3939,16 @@ function addUserToShareList(user) {
     renderShareModalState();
 }
 
-function removeUserFromShareList(idx) { 
-    shareCtx.allowedUsers.splice(idx, 1); 
+function removeUserFromShareList(idx) {
+    shareCtx.allowedUsers.splice(idx, 1);
     shareCtx.isDirty = true;
-    renderAllowedUsersList(); 
+    renderAllowedUsersList();
     renderShareModalState();
 }
 
 function buildShareLink(shareId) { return `${location.origin}${location.pathname}?share=${shareId}`; }
 
-// ===== Link khusus FOLDER / FILE di dalam folder yang dibagikan =====
+// Link khusus FOLDER / FILE di dalam folder yang dibagikan
 // Memakai kode share folder induk + ID folder (tetap valid walau folder di-rename) atau ID file.
 // Karena kodenya milik induk, siapa yang boleh membukanya OTOMATIS mengikuti pengaturan akses
 // induk secara realtime (publik / orang tertentu / dicabut) -- tidak ada salinan pengaturan.
@@ -4769,7 +3973,6 @@ function copyTextToClipboard_(text, okMsg) {
 }
 function ownerShareActive_(si) { return !!(si && si.shareId && si.privacy && si.privacy !== 'private'); }
 const COPY_LINK_ITEM_HTML_ = (fn) => `<div class="action-menu-item" onclick="${fn}"><span class="material-symbols-rounded">link</span> Salin Link</div>`;
-// Drive sendiri: folder
 function ownerCopyFolderLink() {
     closeFolderOptions();
     const path = selectedFolderForAction; if (!path) return;
@@ -4778,7 +3981,6 @@ function ownerCopyFolderLink() {
     if (!ownerShareActive_(si)) { showToast('Folder ini belum dibagikan. Pakai "Bagikan Folder" dulu.', true); return; }
     copyTextToClipboard_(si.isInherited ? deepLinkFor_(si.shareId, fo.id, path, '') : buildShareLink(si.shareId));
 }
-// Drive sendiri: file
 function ownerCopyFileLink() {
     closeFileOptions();
     const fi = selectedFileForAction; if (!fi) return;
@@ -4789,12 +3991,11 @@ function ownerCopyFileLink() {
     const fo = folderPath ? stateArray.folders.find(x => x.path === folderPath) : null;
     copyTextToClipboard_(deepLinkFor_(si.shareId, fo && fo.id, folderPath, fi.id));
 }
-// Halaman shared: folder / file di dalam folder yang sedang dibuka
 async function copySharedDeepLink(kind) {
     closeFileOptions();
     const code = pendingShareCode; if (!code) return;
     const ownerId = String((pendingShareResolved && pendingShareResolved.ownerId) || (sharedRootItem && sharedRootItem.ownerId) || '').trim();
-    let raw = null; try { raw = await fetchRawSheets(); } catch (e) {}
+    let raw = null; try { raw = await fetchRawData_(); } catch (e) {}
     const idOf = (path) => {
         if (!raw || !raw.folderRows || !path) return '';
         const r = raw.folderRows.find(x => String(x[0] || '').trim() === path && String(x[1] || '').trim() === ownerId);
@@ -4809,15 +4010,14 @@ async function copySharedDeepLink(kind) {
         copyTextToClipboard_(deepLinkFor_(code, idOf(folderPath), folderPath, it.id));
     }
 }
-// Cari target link khusus (folder/file) di bawah root share -> segmen nama relatif dari root.
 async function resolveDeepTarget_(rootPath, ownerId, deep) {
     if (!deep || (!deep.d && !deep.p && !deep.f)) return null;
-    let raw = null; try { raw = await fetchRawSheets(); } catch (e) {}
+    let raw = null; try { raw = await fetchRawData_(); } catch (e) {}
     if (!raw) return null;
     ownerId = String(ownerId || '').trim();
     let targetPath = null, fileId = '';
     if (deep.f) {
-        const fr = (raw.sheet1Rows || []).find(r => String(r[0] || '').trim() === deep.f && String(r[8] || '').trim() === ownerId);
+        const fr = (raw.fileRows || []).find(r => String(r[0] || '').trim() === deep.f && String(r[8] || '').trim() === ownerId);
         if (fr) { fileId = String(fr[0]).trim(); let fp = String(fr[4] || '').trim(); targetPath = (fp === '#*null*#') ? '' : fp; }
     }
     if (targetPath === null && deep.d) {
@@ -4830,7 +4030,7 @@ async function resolveDeepTarget_(rootPath, ownerId, deep) {
     }
     if (targetPath === null || !rootPath) return null;
     const rl = rootPath.toLowerCase(), tl = targetPath.toLowerCase();
-    if (tl !== rl && tl.indexOf(rl + '/') !== 0) return null; // di luar cakupan share ini
+    if (tl !== rl && tl.indexOf(rl + '/') !== 0) return null;
     const segments = tl === rl ? [] : targetPath.slice(rootPath.length + 1).split('/').filter(Boolean);
     return { path: targetPath, segments, fileId };
 }
@@ -4838,25 +4038,25 @@ async function resolveDeepTarget_(rootPath, ownerId, deep) {
 async function saveShare() {
     if (shareCtx.privacy === 'restricted' && shareCtx.allowedUsers.length === 0) { showToast("Tambahkan minimal 1 orang, atau pilih opsi lain.", true); return; }
     showLoadingOverlay("Menyimpan pengaturan berbagi...", false, false);
-    
+
     const res = await callGasAPI('save_share', {
         itemId: shareCtx.itemId, itemType: shareCtx.itemType, ownerId: currentOwnerId, ownerName: currentUser,
         privacy: shareCtx.privacy, allowedUsers: shareCtx.allowedUsers, linkRole: shareCtx.linkRole,
         cascade: shareCtx.itemType === 'folder'
     });
-    
+
     hideLoadingOverlay();
     if (res && res.success) {
         shareCtx.shareId = res.shareId;
-        shareCtx.inheritedLink = ''; // sekarang punya pengaturan & link sendiri
+        shareCtx.inheritedLink = '';
         shareCtx.isDirty = false;
         shareCtx.orig = snapshotShareCtx_();
-        markRecentWrite(res.shareId); // FIX: halaman /?share=xxx pakai jalur GAS dulu selama cooldown, bukan gviz basi
+        markRecentWrite(res.shareId);
         showToast("Pengaturan berbagi disimpan!", false);
         renderShareModalState();
         renderUI();
-    } else { 
-        showToast((res && res.message) || "Gagal menyimpan pengaturan berbagi.", true); 
+    } else {
+        showToast((res && res.message) || "Gagal menyimpan pengaturan berbagi.", true);
     }
 }
 function copyShareLink() {
@@ -4878,7 +4078,7 @@ function startSharedWithMePolling() {
 async function refreshSharedWithMe() {
     if (!currentOwnerId) return;
     try {
-        const raw = await fetchRawSheets();
+        const raw = await fetchRawData_();
         const items = buildSharedWithMeFromRaw(raw, currentOwnerId);
         lastSharedSignature = JSON.stringify(items);
         sharedWithMeItems = items;
@@ -4892,11 +4092,6 @@ async function refreshSharedWithMe() {
         }
     }
 }
-// PATCH: dulu daftar "Dibagikan Kepada Anda" ini ditaruh sebagai list kecil
-// permanen di sidebar (bikin sidebar penuh). Sekarang dipindah jadi tab
-// tersendiri ("Dibagikan"), dirender pakai grid folder yang sama seperti tab
-// Folder lainnya -- klik salah satu itemnya tetap membuka link share itu di
-// tab baru, sama seperti sebelumnya.
 function renderSharedWithMeMain(filterText = '') {
     document.getElementById('folder-container-wrapper').style.display = 'block';
     document.getElementById('folder-section-label').innerText = 'Dibagikan Kepada Anda';
@@ -4921,9 +4116,6 @@ function renderSharedWithMeMain(filterText = '') {
 
 function getViewerAccountForOwner(ownerId) { return accountsList.find(a => a.ownerId === ownerId) || null; }
 
-// Login/auth SUNGGUHAN ke akun pemilik (bukan cuma nge-fake viewerUid) --
-// sesi akun aktif betul-betul dipindah ke akun pemilik ini, dengan syarat
-// akunnya memang sudah tersimpan/login di perangkat ini sebelumnya.
 async function authenticateToOwnerAccount(ownerAccount) {
     try {
         const verify = await callGasAPI('verify_account', { ownerId: ownerAccount.ownerId });
@@ -4936,25 +4128,6 @@ async function authenticateToOwnerAccount(ownerAccount) {
     return true;
 }
 
-// FIX: spinner loading awal shared-link (terutama link berformat file
-// tunggal) dulu dibuat pakai div height:60vh yang cuma center DI DALAM
-// dirinya sendiri, dan itu ditaruh di bawah padding .shared-body (24px)
-// + tinggi .shared-header -- hasilnya spinner kelihatan nempel ke atas,
-// bukan dead-center layar. Sekarang posisinya position:fixed dan tingginya
-// dihitung dari tinggi header yang SEBENARNYA dirender (bukan ditebak),
-// jadi selalu pas di tengah area yang kelihatan, di semua ukuran layar.
-// FIX BUG "NAVBAR HILANG SETELAH BUKA LINK FILE/FOLDER YANG DIBAGIKAN":
-// #shared-view adalah kontainer scroll-nya sendiri (overflow-y:auto), dan
-// .shared-header ada DI DALAM alur scroll itu (bukan position:sticky/fixed).
-// Sebelumnya scrollTop kontainer ini TIDAK PERNAH direset -- kalau
-// sebelumnya pengguna sempat scroll ke bawah (mis. di tab/instance app yang
-// sama dipakai lagi untuk membuka link share lain), posisi scroll lama itu
-// terbawa terus, sehingga begitu konten baru dirender, header ada di atas
-// area yang sudah discroll lewat -- KELIHATAN hilang padahal cuma
-// tersembunyi di atas viewport. Dipanggil di setiap TITIK NAVIGASI (buka
-// link baru, pindah folder) -- BUKAN di setiap tick polling realtime,
-// supaya update dari perangkat lain tidak memaksa scroll pengguna balik ke
-// atas saat sedang membaca/scroll di tengah folder.
 function resetSharedViewScroll() {
     const sv = document.getElementById('shared-view');
     if (sv) sv.scrollTop = 0;
@@ -4993,23 +4166,14 @@ async function handleSharedLink(code) {
     sharedViewerUid = activeAcc ? activeAcc.ownerId : '';
     sharedIsOwnerView = false;
 
-    // FIX: pemuatan PERTAMA kali link share dibuka juga bisa kena race gviz
-    // yang sama seperti di polling (lihat catatan di startSharedPolling) --
-    // misalnya link dibuka persis sesaat setelah pemiliknya rename folder/ubah
-    // privasi di HP lain. Sama seperti di polling: kalau gviz kelihatan gagal,
-    // konfirmasi SEKALI ke GAS (live, gak ada cache) -- bukan retry/nunggu
-    // berkali-kali, karena itu cuma menunda tanpa menjamin datanya jadi benar.
-    let res = await getSharedDataFromSheets(code, sharedViewerUid);
+    let res = await getSharedData_(code, sharedViewerUid);
     if (!res || !res.success) {
-        res = await getSharedDataFromSheets(code, sharedViewerUid, null, true);
+        res = await getSharedData_(code, sharedViewerUid, null, true);
     }
     pendingShareResolved = res;
 
     if (!res) { stopSharedPolling(); renderShare404(); updateSharedViewChrome(); return; }
 
-    // Item sudah dihapus/masuk sampah. Kalau kebetulan pemiliknya sendiri yang
-    // buka link ini dan akunnya ada di perangkat ini, LOGIN BENERAN dulu ke
-    // akun itu (kalau belum aktif), baru arahkan ke tempat yang tepat.
     if (res.deleted) {
         const ownerAccount = res.ownerId ? getViewerAccountForOwner(res.ownerId) : null;
         if (ownerAccount) {
@@ -5030,11 +4194,6 @@ async function handleSharedLink(code) {
 
     if (!res.success) { stopSharedPolling(); renderShare404(); updateSharedViewChrome(); return; }
 
-    // Belum diotorisasi (privasi private/restricted, dan akun yang sedang
-    // aktif bukan pemiliknya). Cek dulu apakah pemiliknya punya akun di
-    // perangkat ini -- kalau ada, LOGIN BENERAN ke akun itu (bukan nge-fake
-    // identitas viewer), baru ambil ulang datanya pakai sesi akun yang
-    // sebenarnya sudah berpindah.
     if (!res.authorized) {
         const ownerAccount = res.ownerId ? getViewerAccountForOwner(res.ownerId) : null;
         if (ownerAccount) {
@@ -5043,7 +4202,7 @@ async function handleSharedLink(code) {
             hideLoadingOverlay();
             if (switched) {
                 sharedViewerUid = ownerAccount.ownerId;
-                res = await getSharedDataFromSheets(code, sharedViewerUid);
+                res = await getSharedData_(code, sharedViewerUid);
                 pendingShareResolved = res;
             }
         }
@@ -5053,12 +4212,6 @@ async function handleSharedLink(code) {
         }
     }
 
-    // Kalau ownernya sendiri yang buka link ini (baik sudah aktif dari awal,
-    // atau baru saja berhasil di-login-kan otomatis di atas), langsung
-    // alihkan ke Drive miliknya sendiri -- gak perlu lewat tampilan "shared".
-    // Untuk folder langsung dibuka foldernya, untuk file langsung dicariin
-    // lewat kolom cari.
-    // Link khusus folder/file (?d= / ?p= / ?f=): cari targetnya di bawah root share ini.
     let deepTarget = null, deepMissed = false;
     if (res.itemType === 'folder' && res.item && res.authorized !== false && (sharedDeepParams_.d || sharedDeepParams_.p || sharedDeepParams_.f)) {
         deepTarget = await resolveDeepTarget_(res.item.path || '', res.ownerId, sharedDeepParams_);
@@ -5076,30 +4229,20 @@ async function handleSharedLink(code) {
         if (ok) { await redirectOwnerToDrive(ownerAccount, deepTarget ? Object.assign({}, res, { item: Object.assign({}, res.item, { path: deepTarget.path }) }) : res); return; }
     }
 
-    // FIX BUG "LOADING TERUS": kalau sampai titik ini viewer TETAP belum
-    // authorized (baik karena privacy 'private' maupun 'restricted', dan
-    // akun pemiliknya juga tidak ada di perangkat ini untuk auto-login),
-    // res.item TIDAK ADA sama sekali. Sebelumnya kode di bawah ini langsung
-    // baca res.item.path tanpa cek dulu -> exception -> layar macet selamanya
-    // di spinner "Memuat tautan yang dibagikan...". Sekarang ditangani
-    // eksplisit SEBELUM res.item disentuh sama sekali, untuk SEMUA jenis
-    // privasi (dulu cuma privacy 'restricted' yang dicek di sini, padahal
-    // privacy 'private' juga bisa authorized:false tanpa res.item).
     if (!res.authorized) { renderSharedAuthWall(res); updateSharedViewChrome(); startSharedPolling(code); return; }
 
     sharedRootItem = { path: res.item.path || '', name: res.item.name, itemType: res.itemType, ownerId: res.ownerId };
     sharedCurrentPath = res.item.path || '';
-    sharedPathSegments = []; // baru masuk lagi dari root
+    sharedPathSegments = [];
     updateSharedViewChrome();
 
     document.getElementById('shared-owner-banner').style.display = 'flex';
     document.getElementById('shared-owner-banner').innerHTML = `<span class="material-symbols-rounded" style="font-size:18px;">person</span> Dibagikan oleh <b class="nm-scroll" style="flex:1; margin-left:4px;">${escapeHtml(res.ownerName)}</b>`;
 
-    // FIXED: Menggunakan sharedViewerUid bukan viewerUid
     if (res.itemType === 'file') renderSharedFileBody(res, code, sharedViewerUid);
     else if (deepTarget && deepTarget.segments.length) {
         sharedPathSegments = deepTarget.segments.slice();
-        await navigateSharedTo(); // buka folder yang dituju lewat jalur navigasi yang sama dengan klik manual
+        await navigateSharedTo();
     } else renderSharedFolderBody(res, code, sharedViewerUid, res.item.path);
     resetSharedViewScroll();
     if (res.itemType === 'folder') {
@@ -5114,28 +4257,16 @@ async function handleSharedLink(code) {
     startSharedPolling(code);
 }
 
-
 async function redirectOwnerToDrive(ownerAccount, res) {
     stopSharedPolling();
-    pendingShareCode = null; 
-    pendingShareResolved = null; 
+    pendingShareCode = null;
+    pendingShareResolved = null;
 
-    // FIX: paksa aktifkan akun pemilik lagi di sini juga (jaga-jaga) --
-    // sebelumnya kita cuma PERCAYA bahwa authenticateToOwnerAccount() di
-    // pemanggil sudah benar-benar mengubah currentOwnerId. Kalau karena
-    // sebab apapun itu belum "nempel" (mis. dipanggil dari cabang lain),
-    // syncData() di bawah akan salah ambil data akun yang MASIH AKTIF lama,
-    // sehingga berkas yang dicari "tidak ketemu". Dipanggil ulang di sini
-    // supaya currentOwnerId dijamin benar SEBELUM syncData() jalan.
     setActiveAccount(ownerAccount);
 
     document.getElementById('shared-view').style.display = 'none';
     document.getElementById('login-view').style.display = 'none';
     document.getElementById('app-layout').style.display = 'flex';
-    // FIX (HP): pastikan drawer sidebar mobile & backdrop-nya tidak ketinggalan
-    // dalam kondisi "terbuka" saat beralih dari halaman share ke drive sendiri --
-    // kalau ketinggalan, overlay itu bisa menutupi bottom-nav dan membuatnya
-    // terlihat hilang/nge-bug begitu mendarat di layar HP.
     document.getElementById('app-sidebar').classList.remove('open');
     document.getElementById('sidebar-backdrop').classList.remove('open');
 
@@ -5144,12 +4275,6 @@ async function redirectOwnerToDrive(ownerAccount, res) {
     showLoadingOverlay("Membuka item Anda...", false, false);
     await syncData();
 
-    // FIX: kadang data sheet (gviz) belum ke-update di sisi Google beberapa
-    // detik setelah aksi terakhir (delay cache bawaan Google, di luar kendali
-    // kita), jadi berkas yang baru saja dibuka linknya belum muncul di
-    // stateArray meskipun akun sudah benar. Kalau item belum ketemu, tunggu
-    // sebentar lalu sync ULANG sekali sebelum benar-benar menyerah, supaya
-    // pencarian di bawah tidak "kosong" gara-gara balapan waktu ini.
     const stillMissing = res.itemType === 'folder'
         ? !getAllFolderPaths().some(p => p.toLowerCase() === (res.item.path || '').toLowerCase())
         : !stateArray.active.some(f => f.id === res.item.id);
@@ -5166,16 +4291,6 @@ async function redirectOwnerToDrive(ownerAccount, res) {
         showToast("Ini adalah folder Anda sendiri — dialihkan ke Drive Anda.", false);
     } else {
         let displayName = res.item.name + (res.item.format ? '.' + res.item.format : '');
-        // FIX: dulu file yang dituju dicari/disorot lewat SEARCH BOX
-        // berdasarkan NAMA -- kalau ada beberapa file dengan nama sama di
-        // folder itu, hasilnya ambigu (bisa nyorot file yang salah). Sekarang
-        // dicocokkan lewat fileId-nya (unik per file), jadi yang di-highlight
-        // dijamin persis file yang link-nya dibuka, apa pun namanya.
-        // PATCH: sebelumnya di sini langsung previewFile() (buka modal
-        // preview begitu saja) -- sekarang, seperti Google Drive, TIDAK
-        // langsung dibuka: pengguna diarahkan ke tab Berkas, discroll
-        // otomatis ke file itu, lalu diberi highlight tipis SEMENTARA saja
-        // supaya jelas file mana yang dimaksud tanpa memaksa preview terbuka.
         const exactFile = stateArray.active.find(f => f.id === res.item.id);
         if (exactFile) goToFileAndHighlight(exactFile.id);
         else navigateToFolder((res.item.folder && res.item.folder !== "#*null*#") ? res.item.folder : '');
@@ -5183,23 +4298,16 @@ async function redirectOwnerToDrive(ownerAccount, res) {
     }
 }
 
-// Item ternyata masih ada di Sampah pemiliknya sendiri -- langsung buka tab
-// Sampah dan cari itemnya di sana (bukan cuma dikasih 404).
 async function redirectOwnerToTrash(ownerAccount, res) {
     stopSharedPolling();
     pendingShareCode = null;
     pendingShareResolved = null;
 
-    // FIX: paksa aktifkan akun pemilik lagi di sini juga (jaga-jaga, sama
-    // seperti di redirectOwnerToDrive) -- supaya currentOwnerId dijamin benar
-    // sebelum syncData() mengambil datanya.
     setActiveAccount(ownerAccount);
 
     document.getElementById('shared-view').style.display = 'none';
     document.getElementById('login-view').style.display = 'none';
     document.getElementById('app-layout').style.display = 'flex';
-    // FIX (konsisten dengan redirectOwnerToDrive): pastikan drawer sidebar
-    // mobile & backdrop-nya tidak ketinggalan dalam kondisi "terbuka" di sini juga.
     document.getElementById('app-sidebar').classList.remove('open');
     document.getElementById('sidebar-backdrop').classList.remove('open');
 
@@ -5208,9 +4316,6 @@ async function redirectOwnerToTrash(ownerAccount, res) {
     showLoadingOverlay("Membuka Sampah Anda...", false, false);
     await syncData();
 
-    // FIX: sama seperti di redirectOwnerToDrive -- kalau item belum muncul
-    // (kemungkinan cache gviz belum ter-update), sync ulang sekali sebelum
-    // menampilkan tab Sampah.
     if (res.item && res.item.id && !stateArray.trash.some(f => f.id === res.item.id)) {
         await new Promise(r => setTimeout(r, 1200));
         await syncData();
@@ -5224,29 +4329,20 @@ async function redirectOwnerToTrash(ownerAccount, res) {
     let displayName = '';
     if (res.item && res.item.name) {
         displayName = res.item.name + (res.item.format && res.item.format !== 'sys_folder' ? '.' + res.item.format : '');
-        // PATCH: dulu disorot lewat filter NAMA di search box (ambigu kalau
-        // ada beberapa item bernama sama). Sekarang pakai id unik yang sama
-        // seperti mekanisme highlight di tab Berkas.
         if (res.item.id) pendingHighlightFileId = res.item.id;
     }
     renderUI();
     showToast(displayName ? `Item ini ("${displayName}") ada di Sampah Anda.` : "Item ini ada di Sampah Anda.", false);
 }
 
-// Item sudah dihapus permanen (tidak ada di aktif maupun Sampah) -- kasih
-// tahu pemiliknya lewat error toast, tetap dialihkan ke Drive-nya sendiri.
 async function redirectOwnerToDeletedError(ownerAccount, res) {
     stopSharedPolling();
     pendingShareCode = null;
     pendingShareResolved = null;
 
-    // Akun aktif sudah beneran dipindah ke akun pemilik oleh
-    // authenticateToOwnerAccount() sebelum fungsi ini dipanggil.
     document.getElementById('shared-view').style.display = 'none';
     document.getElementById('login-view').style.display = 'none';
     document.getElementById('app-layout').style.display = 'flex';
-    // FIX (konsisten dengan redirectOwnerToDrive): pastikan drawer sidebar
-    // mobile & backdrop-nya tidak ketinggalan dalam kondisi "terbuka" di sini juga.
     document.getElementById('app-sidebar').classList.remove('open');
     document.getElementById('sidebar-backdrop').classList.remove('open');
 
@@ -5272,10 +4368,6 @@ function maybeShowGuestLoginBadge() {
     document.getElementById('share-login-prompt').style.display = 'flex';
 }
 
-// Tombol "+" upload di halaman share — hanya muncul kalau peran viewer saat ini
-// adalah 'edit'. Dipanggil ulang tiap tick polling (1x/detik) supaya kalau
-// pemilik mengubah peran viewer dari Lihat -> Edit (atau sebaliknya), tombolnya
-// langsung muncul/hilang tanpa perlu refresh halaman.
 function updateSharedUploadFab(role, shareId, viewerUid) {
     sharedUploadFabRole = role === 'edit' ? 'edit' : 'view';
     sharedUploadShareId = shareId;
@@ -5289,44 +4381,6 @@ function hideSharedUploadFab() {
     if (fab) fab.style.display = 'none';
 }
 
-// ==========================================
-// ARSITEKTUR BARU (DISEDERHANAKAN TOTAL)
-// ==========================================
-// Dulu: setiap tick bisa melakukan BANYAK pemanggilan jaringan berurutan
-// (gviz dulu, lalu forceLive tiap 4 tick, lalu confirm-kalau-kosong, lalu
-// ancestor-fallback per-level kalau gagal...) -- berlapis-lapis, saling
-// menambal, dan jadi sumber bug sendiri (race antar-lapisan itulah yang
-// bikin "pindah folder sendiri" & "stuck").
-//
-// Sekarang: SATU var global (sharedUI) menyimpan SATU-SATUNYA salinan
-// tampilan shared yang sedang aktif, dan SATU fungsi interval (tiap 1
-// detik) yang:
-//   1. Ambil SATU kali data mentah (fetchRawSheets -- gviz, murah, gak
-//      kena kuota GAS).
-//   2. Resolusi SELURUH tampilan (termasuk "jalan turun" dari root
-//      mengikuti sharedPathSegments, berhenti di level terakhir yang
-//      masih valid kalau ada folder perantara yang baru di-rename) murni
-//      di memori lewat resolveSharedViewFromRaw(), TANPA request
-//      tambahan apa pun.
-//   3. Filter hasilnya jadi signature yang benar2 cuma berisi apa yang
-//      ditampilkan, dan BANDINGKAN ke sharedUI.signature.
-//   4. Kalau SAMA -> tidak ngapa-ngapain sama sekali (gak render ulang,
-//      gak ada animasi, gak ada kedip).
-//   5. Kalau BEDA -> baru sharedUI diperbarui & tampilan di-render ulang.
-// Staleness cache gviz (beberapa detik) jadi tidak masalah lagi -- tick
-// berikutnya otomatis mengoreksi begitu cache-nya menyusul, tanpa perlu
-// logic "confirm" khusus sama sekali.
-// Resolver MURNI (tidak melakukan request jaringan apa pun) -- SATU-SATUNYA
-// tempat menerjemahkan data mentah (raw, hasil fetchRawSheets) jadi tampilan
-// shared untuk 1 kode share + 1 posisi path tertentu. Dipakai oleh tick
-// polling (startSharedPolling) dan navigasi manual (navigateSharedTo),
-// supaya keduanya selalu konsisten lewat satu jalur logika yang sama.
-//
-// Untuk folder: path diresolusi dengan "jalan turun" dari root MENGIKUTI
-// pathSegments (nama relatif) satu level demi satu level, dan BERHENTI di
-// level terakhir yang masih benar2 ada di data. Ini otomatis menangani
-// folder perantara yang baru saja di-rename/dipindah pemiliknya, tanpa
-// perlu percobaan/fallback terpisah -- cukup 1 kali jalan, semua di memori.
 function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevSnapshots) {
     if (prevSnapshots === undefined) prevSnapshots = sharedLevelSnapshots;
     if (!raw || !raw.sharesRows) return { ok: false, notFound: true };
@@ -5343,10 +4397,9 @@ function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevS
     const linkRole = String(shareRow[9] || 'view').trim();
 
     let activeItemRow = null;
-    if (itemType === 'file') activeItemRow = raw.sheet1Rows.find(r => String(r[0] || '').trim() === itemId && String(r[8] || '').trim() === ownerId);
+    if (itemType === 'file') activeItemRow = raw.fileRows.find(r => String(r[0] || '').trim() === itemId && String(r[8] || '').trim() === ownerId);
     else if (itemType === 'folder') {
         activeItemRow = raw.folderRows.find(r => String(r[0] || '').trim() === itemId && String(r[1] || '').trim() === ownerId);
-        // Folder aktif di path ini bukan folder yang dulu dibagikan (ID beda) -> share ini bukan miliknya.
         if (activeItemRow && !shareRowMatchesFolder_(raw, shareRow)) activeItemRow = null;
     }
 
@@ -5384,11 +4437,9 @@ function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevS
         };
     }
 
-    // --- FOLDER: siapkan sekali set semua folder milik owner ini, dipakai
-    // untuk jalan turun segmen demi segmen DAN membangun daftar subfolder.
     const allFolders = new Set();
     raw.folderRows.forEach(r => { if (String(r[1] || '').trim() === ownerId && r[0]) allFolders.add(String(r[0]).trim()); });
-    raw.sheet1Rows.forEach(r => {
+    raw.fileRows.forEach(r => {
         const fPath = String(r[4] || '').trim();
         if (String(r[8] || '').trim() === ownerId && fPath && fPath !== '#*null*#') allFolders.add(fPath);
     });
@@ -5406,9 +4457,6 @@ function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevS
         newSnaps[i] = curSnap;
         let candidate = resolvedPath + '/' + seg;
         if (!allFoldersLower.includes(candidate.toLowerCase())) {
-            // Folder di level ini hilang dari nama lamanya -- cek apakah itu
-            // RENAME oleh pemilik (bandingkan dengan foto level ini sebelumnya).
-            // Kalau iya, ikuti nama barunya: posisi viewer TIDAK berubah.
             const renamed = sharedDetectRename_(prevSnapshots && prevSnapshots[i], curSnap, seg);
             if (!renamed) break;
             seg = renamed; candidate = resolvedPath + '/' + seg; followedRename = true;
@@ -5421,7 +4469,6 @@ function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevS
     newSnaps[resolvedSegments.length] = sharedSnapshotChildren_(raw, ownerId, allFolders, resolvedPath);
     newSnaps.length = resolvedSegments.length + 1;
 
-    // Peran EFEKTIF di folder tempat viewer berada sekarang (bisa lebih ketat dari root).
     const here = sharedEffectiveFolderAccess_(accessIdx, rootPath, role, resolvedPath, viewerUid);
     const hereRole = here.ok ? here.role : 'view';
 
@@ -5434,7 +4481,6 @@ function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevS
             if (nextSeg) {
                 const fullSub = resolvedPath + '/' + nextSeg;
                 if (!contents.subfolders.some(sf => sf.toLowerCase() === fullSub.toLowerCase())) {
-                    // Privasi single yang tidak cocok dengan izin folder utama -> item hilang dari tampilan viewer.
                     const a = sharedEffectiveFolderAccess_(accessIdx, rootPath, role, fullSub, viewerUid);
                     if (!a.ok) return;
                     contents.subfolders.push(fullSub);
@@ -5443,7 +4489,7 @@ function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevS
             }
         }
     });
-    raw.sheet1Rows.forEach(r => {
+    raw.fileRows.forEach(r => {
         let fileFolder = String(r[4] || '').trim(); if (fileFolder === '#*null*#') fileFolder = '';
         if (String(r[8] || '').trim() === ownerId && fileFolder.toLowerCase() === resolvedPath.toLowerCase()) {
             const a = sharedEffectiveFileAccess_(accessIdx, rootPath, role, String(r[0]), resolvedPath, viewerUid);
@@ -5472,8 +4518,8 @@ function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevS
 }
 
 let sharedUI = { signature: null };
-let sharedTrashShown = false;      // halaman sedang menampilkan 404 karena item ada di Sampah (bisa pulih)
-let sharedAuthWallShown = false;   // halaman sedang menampilkan "Akses Terbatas" karena izin dicabut (tetap dipantau)
+let sharedTrashShown = false;
+let sharedAuthWallShown = false;
 function showSharedAuthWallLive_(info) {
     closePreviewModal(); hideSharedUploadFab(); hideLoadingOverlay();
     sharedDownloadCancelled = true;
@@ -5484,7 +4530,7 @@ function showSharedAuthWallLive_(info) {
     }
     if (!sharedAuthWallShown) { sharedAuthWallShown = true; renderSharedAuthWall(info || {}); }
 }
-let sharedNotFoundStreak = 0;      // berapa tick berturut-turut baris share tidak ditemukan
+let sharedNotFoundStreak = 0;
 
 function startSharedPolling(code) {
     stopSharedPolling();
@@ -5496,26 +4542,18 @@ function startSharedPolling(code) {
         if (pendingShareCode !== code || document.getElementById('shared-view').style.display === 'none') { stopSharedPolling(); return; }
 
         const uploadingHere = isUploadInProgress && sharedUploadActive;
-        // Masa tenang pasca-tulis milik viewer ini sendiri (rename): gviz bisa
-        // basi dan menimpa balik hasil yang sudah terverifikasi -> tunda tick.
-        if (!uploadingHere && isInGvizCooldown(code)) return;
+        if (!uploadingHere && isInWriteCooldown(code)) return;
         if (!sharedNotFoundStreak && !perluSegar_('share:' + code)) return;
 
-        // Simpan epoch navigasi SEKARANG, sebelum fetch di bawah berjalan --
-        // dicek lagi sebelum hasilnya diterapkan, supaya kalau user sudah
-        // pindah folder lain selagi fetch ini masih berjalan, hasil basi ini
-        // dibuang (lihat catatan di deklarasi sharedNavEpoch).
         const tickEpoch = sharedNavEpoch;
 
-        const raw = await fetchRawSheets().catch(() => null);
-        if (!raw) return; // hiccup jaringan sesaat -- coba lagi tick berikutnya, jangan ubah apa pun
+        const raw = await fetchRawData_().catch(() => null);
+        if (!raw) return;
 
         const r = resolveSharedViewFromRaw(raw, code, sharedViewerUid, sharedPathSegments);
-        if (tickEpoch !== sharedNavEpoch) return; // ada navigasi lain yang lebih baru -- buang hasil ini
+        if (tickEpoch !== sharedNavEpoch) return;
 
         if (!r.ok && r.notFound) {
-            // Jangan langsung 404 dari 1 kali baca gviz basi. Tapi kalau berturut-turut
-            // tidak ketemu DAN GAS (live) juga bilang tidak ada -> dihapus permanen: 404 final.
             sharedNotFoundStreak++;
             if (sharedNotFoundStreak >= 2) {
                 const live = await callGasAPIFetch('resolve_share', { shareId: code, viewerUid: sharedViewerUid, subPath: null });
@@ -5525,7 +4563,6 @@ function startSharedPolling(code) {
                     stopSharedPolling(); closePreviewModal(); hideSharedUploadFab();
                     hideLoadingOverlay(); renderShare404();
                 } else if (live && live.authorized === false) {
-                    // PATCH: izin dicabut/dibatasi pemilik -> ganti UI seketika (tetap dipantau supaya pulih otomatis)
                     showSharedAuthWallLive_(live);
                 } else if (live && live.deleted) {
                     closePreviewModal(); hideSharedUploadFab(); hideLoadingOverlay();
@@ -5539,8 +4576,6 @@ function startSharedPolling(code) {
         }
         sharedNotFoundStreak = 0;
         if (!r.ok && r.deleted && r.inTrash) {
-            // Ada di SAMPAH pemilik: tampilkan 404, tapi TETAP memantau. Link tidak
-            // berubah; begitu dipulihkan halaman ini langsung terbuka lagi.
             closePreviewModal(); hideSharedUploadFab(); hideLoadingOverlay();
             if (uploadingHere) { closeUploadModal(); isUploadInProgress = false; showToast("Upload dibatalkan: folder ini dipindahkan ke sampah oleh pemiliknya.", true); }
             if (!sharedTrashShown) { sharedTrashShown = true; renderShare404(); }
@@ -5557,13 +4592,10 @@ function startSharedPolling(code) {
             return;
         }
         if (r.ok && !r.authorized) { showSharedAuthWallLive_(r); return; }
-        if (!r.ok) return; // bentuk kegagalan lain yang tak terduga -- aman diabaikan, dicoba lagi tick berikutnya
+        if (!r.ok) return;
 
         if (r.itemType === 'folder') sharedLevelSnapshots = r.snapshots || [];
 
-        // Upload ke folder share dibatalkan SEKETIKA kalau izinnya berubah
-        // (privasi/peran/akses folder tujuan) atau folder tujuannya berpindah/
-        // hilang -- percuma diteruskan, pasti ditolak server.
         if (uploadingHere) {
             const samePath = r.itemType === 'folder' && String(r.path || '').toLowerCase() === String(sharedCurrentPath || '').toLowerCase();
             if (r.role !== 'edit' || !samePath) {
@@ -5573,7 +4605,7 @@ function startSharedPolling(code) {
                     ? "Upload dibatalkan: izin Edit Anda di folder ini baru saja dicabut/diubah pemiliknya."
                     : "Upload dibatalkan: folder tujuan baru saja diubah/dipindah/dibatasi pemiliknya.", true);
             } else {
-                return; // upload masih sah -- jangan render ulang halaman saat upload berjalan
+                return;
             }
         }
         if (r.itemType === 'folder' && r.truncated && !r.accessLost && !r.followedRename) {
@@ -5587,13 +4619,11 @@ function startSharedPolling(code) {
         if (r.itemType === 'folder') { updateSharedUploadFab(r.role, code, sharedViewerUid); sharedPathSegments = r.pathSegments; }
         else hideSharedUploadFab();
 
-        // FILTER: signature cuma dibangun dari field yang BENAR2 ditampilkan,
-        // supaya tidak re-render untuk perubahan yang tidak relevan.
         const filtered = r.itemType === 'folder'
             ? { t: 'folder', path: r.path, role: r.role, item: r.item }
             : { t: 'file', role: r.role, item: r.item };
         const sig = JSON.stringify(filtered);
-        if (sig === sharedUI.signature) return; // tidak ada perubahan -- diamkan saja, tidak render ulang
+        if (sig === sharedUI.signature) return;
 
         sharedUI = { signature: sig, itemType: r.itemType, path: r.itemType === 'folder' ? r.path : null, role: r.role, item: r.item };
 
@@ -5609,12 +4639,9 @@ function startSharedPolling(code) {
     }, 1000);
 }
 
-// Perbarui judul & info ukuran di halaman file yang dibagikan secara
-// realtime (dipanggil dari tick polling), tanpa mengulang fetch/pratinjau
-// isi berkasnya -- cuma teksnya saja yang disinkronkan.
 function updateSharedFileMetaDisplay(item) {
     const body = document.getElementById('shared-body');
-    if (!body || !body.querySelector('#shared-preview-container')) return; // bukan sedang di tampilan file
+    if (!body || !body.querySelector('#shared-preview-container')) return;
     let displayName = item.name + (item.format ? '.' + item.format : '');
     const titleEl = body.querySelector('h2');
     const sizeEl = body.querySelector('p');
@@ -5624,10 +4651,6 @@ function updateSharedFileMetaDisplay(item) {
     if (downloadBtn) downloadBtn.setAttribute('onclick', `downloadSharedFile('${jsStr(item.id)}','${jsStr(item.format || '')}','${jsStr(displayName)}','${jsStr(pendingShareCode)}','${jsStr(sharedViewerUid)}')`);
 }
 
-// Sinkronkan judul modal preview file yang lagi terbuka SAAT browsing folder
-// yang dibagikan (bukan halaman single-file-share) -- tanpa mengulang proses
-// download/pratinjau isi berkasnya. Kalau file itu ternyata sudah tidak ada
-// lagi di folder ini (dihapus/dipindah pemiliknya), modal ditutup + toast.
 function refreshOpenSharedPreviewMetaIfNeeded() {
     const modal = document.getElementById('preview-modal');
     if (!modal || modal.style.display === 'none') return;
@@ -5677,10 +4700,6 @@ function renderSharedAuthWall(res) {
     document.getElementById('share-login-prompt').style.display = 'flex';
 }
 
-function showShareLoginPrompt() {
-    document.getElementById('share-login-text').innerText = 'Login untuk membuka item ini';
-    document.getElementById('share-login-prompt').style.display = 'flex';
-}
 function closeShareLoginPrompt(silent) {
     document.getElementById('share-login-prompt').style.display = 'none';
     if (!silent) sharedLoginPromptDismissed = true;
@@ -5697,19 +4716,12 @@ function renderSharedBreadcrumb(res, subPath) {
     el.style.display = 'flex';
     let html = `<span class="shared-owner-label" title="Dibagikan oleh ${escapeHtml(res.ownerName || 'Pengguna')}" style="cursor:default;color:var(--text-muted)">Dibagikan oleh ${escapeHtml(res.ownerName || 'Pengguna')}</span>`;
     const curParts = (subPath || '').split('/').filter(Boolean);
-    // Segmen milik ROOT yang dibagikan sendiri (bisa lebih dari 1 kalau root-nya
-    // folder bertingkat) ada di awal curParts; sisanya adalah sharedPathSegments
-    // (hasil navigasi viewer sendiri di bawah root). Cuma segmen root PALING
-    // AKHIR dan segmen-segmen di bawahnya yang boleh diklik (lompat lewat
-    // jumpSharedBreadcrumb, berbasis nama relatif -- lihat catatan di
-    // sharedPathSegments) -- segmen INTERNAL nama root sendiri tidak boleh
-    // diklik karena viewer tidak boleh "naik" ke luar cakupan share.
     const rootPartsCount = Math.max(curParts.length - sharedPathSegments.length, 0);
     curParts.forEach((seg, idx) => {
         const isLast = idx === curParts.length - 1;
         if (isLast) { html += ` <span>/</span> <span>${escapeHtml(seg)}</span>`; return; }
         if (idx >= rootPartsCount - 1) {
-            const relDepth = idx - rootPartsCount; // -1 = balik ke root
+            const relDepth = idx - rootPartsCount;
             html += ` <span>/</span> <span class="crumb-link" onclick="jumpSharedBreadcrumb(${relDepth})">${escapeHtml(seg)}</span>`;
         } else {
             html += ` <span>/</span> <span style="cursor:default;">${escapeHtml(seg)}</span>`;
@@ -5718,46 +4730,23 @@ function renderSharedBreadcrumb(res, subPath) {
     el.innerHTML = html;
 }
 
-// Masuk satu level ke subfolder yang sedang ditampilkan (dipanggil dari kartu
-// folder). Disimpan sebagai NAMA relatif saja -- lihat catatan sharedPathSegments.
 function enterSharedSubfolder(segmentName) {
     sharedNavEpoch++;
     sharedPathSegments.push(segmentName);
     navigateSharedTo();
 }
-// Lompat ke level tertentu lewat breadcrumb. depthIndex -1 = kembali ke root.
 function jumpSharedBreadcrumb(depthIndex) {
     sharedNavEpoch++;
     sharedPathSegments = depthIndex < 0 ? [] : sharedPathSegments.slice(0, depthIndex + 1);
     navigateSharedTo();
 }
 
-// FIX BUG "STUCK SAAT RENAME/PRIVASI DIUBAH SAAT SEDANG DIBUKA": dulu fungsi
-// ini menerima & mengirim PATH ABSOLUT yang di-cache di klien (sharedCurrentPath)
-// langsung ke server sebagai subPath. Begitu pemilik me-rename folder root yang
-// sedang dibagikan (atau leluhurnya) dari perangkat lain, path absolut lama itu
-// tidak pernah cocok lagi dengan data terbaru -- server tetap balas "berhasil"
-// (bukan error!) tapi isi foldernya KOSONG karena tidak ada satu pun baris yang
-// diawali path basi itu. Klien tidak pernah tahu ada yang salah, jadi halaman
-// share kelihatan "stuck" (kosong selamanya) walau linknya sendiri valid.
-// Sekarang: root SELALU diresolusi ulang segar (subPath=null -> server baca
-// langsung dari sh.itemId, yang dijamin ikut ter-update tiap kali rename_folder_dir
-// jalan -- lihat backend.gs), lalu digabung dengan sharedPathSegments (nama
-// relatif, bukan path absolut) untuk membentuk path query yang sebenarnya.
-// Dipakai untuk navigasi MANUAL (klik folder/breadcrumb). Satu fetch data
-// mentah + satu resolusi lewat resolveSharedViewFromRaw() -- jalur yang
-// PERSIS SAMA dengan yang dipakai tick polling, supaya seluruh tampilan
-// shared (baik dari interval maupun dari klik langsung) selalu konsisten.
 async function navigateSharedTo() {
-    // Simpan epoch SEKARANG (sudah dinaikkan oleh pemanggil kalau ini navigasi
-    // baru) -- dipakai untuk membatalkan render di akhir fungsi ini kalau
-    // ternyata sudah ada navigasi LAIN yang lebih baru selagi await di bawah
-    // masih berjalan (lihat catatan di deklarasi sharedNavEpoch).
     const myEpoch = sharedNavEpoch;
     showLoadingOverlay("Membuka folder...", false, false);
-    const raw = await fetchRawSheets().catch(() => null);
+    const raw = await fetchRawData_().catch(() => null);
     hideLoadingOverlay();
-    if (myEpoch !== sharedNavEpoch) return; // ada navigasi lain yang lebih baru -- buang hasil basi ini
+    if (myEpoch !== sharedNavEpoch) return;
     if (!raw) { renderShare404(); return; }
 
     const r = resolveSharedViewFromRaw(raw, pendingShareCode, sharedViewerUid, sharedPathSegments);
@@ -5765,9 +4754,6 @@ async function navigateSharedTo() {
     if (!r.ok && r.notFound) { renderShare404(); return; }
     if (!r.ok && r.deleted) {
         if (sharedPathSegments.length > 0) {
-            // Bukan root-nya yang hilang, tapi subfolder tempat viewer lagi
-            // berada (dihapus/dipindah pemiliknya) -- mundur ke root, bukan
-            // macet di kosong.
             sharedNavEpoch++;
             sharedPathSegments = [];
             showToast("Folder ini sudah tidak ada lagi, kembali ke folder utama.", true);
@@ -5787,24 +4773,14 @@ async function navigateSharedTo() {
     resetSharedViewScroll();
 }
 
-// Ambil chunks (Telegram file id) sebuah berkas yang dibagikan langsung dari
-// spreadsheet (gviz) terlebih dahulu -> tidak memakai kuota backend GAS sama
-// sekali untuk pratinjau/unduh di halaman share. GAS hanya dipakai sebagai
-// fallback kalau gviz gagal/belum ter-update.
 async function getSharedFileChunks(fileId, ownerId, shareId, viewerUid) {
-    // Shared previews/downloads MUST be authorized server-side. Do not read
-    // chunks directly from the public spreadsheet because that bypasses share ACLs.
     const res = await callGasAPIFetch('get_chunks', { fileId: fileId, shareId: shareId, viewerUid: viewerUid });
-    // PATCH: gagal (dihapus/dibatasi) -> tampilan shared sudah basi; paksa tick polling berikutnya
-    // mengambil data terbaru supaya daftar langsung berubah tanpa refresh manual.
     if (!res || !res.success) { versiLive_++; sharedNotFoundStreak = Math.max(sharedNotFoundStreak, 1); }
     return res;
 }
 
 async function renderSharedFileBody(res, shareId, viewerUid) {
     hideSharedUploadFab();
-    // FIX: peran (view/edit) share tipe FILE tunggal dicatat di sini supaya
-    // tombol "Ganti Nama" cuma tampil kalau viewer memang diberi akses edit.
     sharedFileShareRole = res.role === 'edit' ? 'edit' : 'view';
     const item = res.item;
     let displayName = item.name + (item.format ? '.' + item.format : '');
@@ -5839,14 +4815,7 @@ async function renderSharedFileBody(res, shareId, viewerUid) {
     } catch (e) { container.innerHTML = `<div style="color:#fff; text-align:center; padding:20px; font-size:13px;">Gagal memuat pratinjau: ${e.message}</div>`; }
 }
 
-// FIX: rename untuk share tipe FILE tunggal (bukan folder) -- hanya
-// tersedia kalau linknya diberi peran Edit (lihat renderSharedFileBody).
-// Validasi cakupan & peran tetap dilakukan di server (action
-// 'shared_rename_file'), ini cuma UI-nya.
-// Rename di halaman shared memakai modal rename yang SAMA dengan drive sendiri
-// (#rename-modal untuk berkas, #rename-folder-modal untuk folder), bukan prompt() bawaan browser.
-// Mengembalikan Promise<string|null> (null = dibatalkan). suffix = format file, mis. ".mp4".
-let renameAsk_ = null; // { modalId, resolve, cleanup }
+let renameAsk_ = null;
 function finishRenameAsk_(value) {
     const a = renameAsk_; if (!a) return false;
     renameAsk_ = null; a.cleanup();
@@ -5856,7 +4825,7 @@ function finishRenameAsk_(value) {
 }
 function askRename_(kind, defaultValue, suffix) {
     return new Promise(resolve => {
-        if (renameAsk_) finishRenameAsk_(null); // sisa permintaan lama -> batal
+        if (renameAsk_) finishRenameAsk_(null);
         const isFile = kind === 'file';
         const modalId = isFile ? 'rename-modal' : 'rename-folder-modal';
         const input = document.getElementById(isFile ? 'rename-input' : 'rename-folder-input');
@@ -5894,7 +4863,6 @@ async function sharedRenameStandaloneFile(fileId, currentName, shareId, viewerUi
         showToast("Nama berhasil diubah.", false);
         const titleEl = document.querySelector('#shared-body h2');
         if (titleEl) {
-            // pakai setNameExt_ supaya format (.mp4 dll) tetap terpisah dari nama setelah rename
             const dotIdx = titleEl.innerText.lastIndexOf('.');
             const ext = (pendingShareResolved && pendingShareResolved.item && pendingShareResolved.item.format)
                 || (dotIdx !== -1 ? titleEl.innerText.substring(dotIdx + 1).trim() : '');
@@ -5924,13 +4892,6 @@ async function downloadSharedFile(fileId, format, displayName, shareId, viewerUi
     } catch (e) { if (!silentOverlay) { hideLoadingOverlay(); showToast("Gagal mengunduh: " + e.message, true); } return false; }
 }
 
-// PATCH: dulu kalau yang dipilih banyak (file dan/atau folder), tiap folder
-// diunduh sebagai ZIP-nya SENDIRI-SENDIRI (banyak file ZIP terpisah muncul
-// sekaligus). Sekarang: 1 item saja (file atau folder) tetap seperti biasa
-// lewat jalur langsung yang sudah ada; begitu terpilih LEBIH DARI 1 item,
-// semuanya digabung jadi SATU ZIP saja, isi tiap folder mengikuti struktur
-// path aslinya (di dalam sub-folder bernama folder itu sendiri), sama
-// seperti versi drive sendiri.
 async function downloadSharedSelectedBulk() {
     const fileIds = Array.from(sharedSelectedIds);
     const folderPaths = Array.from(sharedSelectedFolderPaths);
@@ -5956,9 +4917,6 @@ async function downloadSharedSelectedBulk() {
     showLoadingOverlay(`Menyiapkan daftar isi (0/${total})...`, true, true);
 
     try {
-        // Kumpulkan seluruh entri yang perlu masuk ZIP: file tunggal langsung
-        // di root ZIP, isi tiap folder terpilih mengikuti path asli di dalam
-        // sub-folder bernama folder itu sendiri.
         const zipEntries = [];
         for (const id of fileIds) {
             const item = (sharedContentsCache.files || []).find(f => f.id === id);
@@ -6043,10 +5001,10 @@ async function buildAndDownloadSharedZip(folderPath, folderName, silentOverlay) 
 async function collectSharedFolderFilesRecursive(folderPath, relPrefix, rawData = null) {
     let results = [];
     let raw = rawData;
-    if (!raw) raw = await fetchRawSheets();
-    
+    if (!raw) raw = await fetchRawData_();
+
     const ownerId = pendingShareResolved.ownerId;
-    
+
     const checkOverrideAccess = (targetId, tType, oId, vUid) => {
          const overrideRow = raw.sharesRows.find(r => r[1] === targetId && r[2] === tType && shareRowMatchesFolder_(raw, r));
          if (!overrideRow) return true;
@@ -6057,7 +5015,7 @@ async function collectSharedFolderFilesRecursive(folderPath, relPrefix, rawData 
          return true;
     };
 
-    for (const r of raw.sheet1Rows) {
+    for (const r of raw.fileRows) {
         if (String(r[8]) === ownerId && r[4] === folderPath) {
             if (checkOverrideAccess(r[0], 'file', ownerId, sharedViewerUid)) {
                 const ext = r[3] ? '.' + r[3] : '';
@@ -6065,7 +5023,7 @@ async function collectSharedFolderFilesRecursive(folderPath, relPrefix, rawData 
             }
         }
     }
-    
+
     const allFolders = raw.folderRows.filter(r => String(r[1]) === ownerId).map(r => r[0]);
     const subFoldersSet = new Set();
     allFolders.forEach(f => {
@@ -6075,7 +5033,7 @@ async function collectSharedFolderFilesRecursive(folderPath, relPrefix, rawData 
             if (nextSeg) subFoldersSet.add(folderPath + '/' + nextSeg);
         }
     });
-    
+
     for (let sf of subFoldersSet) {
         if (checkOverrideAccess(sf, 'folder', ownerId, sharedViewerUid)) {
             const segName = sf.split('/').pop();
@@ -6087,17 +5045,11 @@ async function collectSharedFolderFilesRecursive(folderPath, relPrefix, rawData 
 }
 
 async function renderSharedFolderBody(res, shareId, viewerUid, subPath) {
-    // FIX: flag ini HANYA diset true oleh tick polling tepat sebelum
-    // memanggil fungsi ini (lihat startSharedPolling) -- dibaca lalu
-    // langsung direset di sini supaya panggilan LAIN ke fungsi ini (navigasi
-    // manual pindah folder, dsb.) tetap dapat animasi masuk seperti biasa.
     const suppressEntranceAnim = sharedIsRealtimeRefresh;
     sharedIsRealtimeRefresh = false;
     sharedCurrentPath = subPath || '';
     sharedCurrentFolderName = res.item.name;
     sharedContentsCache = res.item.contents || { subfolders: [], files: [] };
-    // Peta shareInfo per-item (subfolder/file yang punya link berbagi
-    // sendiri) -- dipakai untuk fitur "Salin Link" per item di menu.
     sharedContentsCache.subfolderShares = res.item.subfolderShares || {};
     sharedContentsCache.fileShares = res.item.fileShares || {};
     sharedContentsCache.subfolderRoles = res.item.subfolderRoles || {};
@@ -6243,9 +5195,6 @@ function openSharedFileMenu(e, fileId) {
     sharedMenuTargetFile = item;
     let displayName = item.name + (item.format ? '.' + item.format : '');
     setNameExt_(document.getElementById('opt-file-title'), item.name, item.format);
-    // FIX: item DI DALAM folder yang dibagikan dengan akses Edit -- viewer
-    // boleh ganti nama & hapus (ke sampah pemilik), sama seperti pemilik.
-    // Kalau perannya cuma Lihat, menu tetap terbatas ke info & download.
     let editItemsHTML = '';
     const fileItemRole = (sharedContentsCache.fileRoles || {})[fileId];
     if (sharedUploadFabRole === 'edit' && fileItemRole !== 'view') {
@@ -6254,7 +5203,6 @@ function openSharedFileMenu(e, fileId) {
         <div class="action-menu-item" onclick="sharedRenameFileFromMenu()"><span class="material-symbols-rounded">edit</span> Ganti Nama</div>
         <div class="action-menu-item danger" onclick="sharedDeleteFileFromMenu()"><span class="material-symbols-rounded">delete</span> Buang ke Sampah</div>`;
     }
-    // FITUR "SALIN LINK PER-ITEM": lihat catatan yang sama di openSharedFolderMenu().
     const shareInfo = (sharedContentsCache.fileShares || {})[fileId];
     let copyLinkHTML = '';
     if (shareInfo && shareInfo.privacy) {
@@ -6277,8 +5225,6 @@ function downloadSharedFileFromMenu() {
     let displayName = item.name + (item.format ? '.' + item.format : '');
     downloadSharedFile(item.id, item.format, displayName, pendingShareCode, sharedViewerUid);
 }
-// FIX: ganti nama file di dalam folder share dengan akses Edit. Validasi
-// peran & cakupan folder tetap final di server (action 'shared_rename_file').
 async function sharedRenameFileFromMenu() {
     closeFileOptions();
     if (!sharedMenuTargetFile) return;
@@ -6308,8 +5254,6 @@ async function sharedRenameFileFromMenu() {
         renderSharedFolderBody(pendingShareResolved, pendingShareCode, sharedViewerUid, sharedCurrentPath);
     } else { showToast("Gagal mengubah nama: perubahan tidak terbaca di server. Silakan coba lagi.", true); }
 }
-// FIX: hapus (pindahkan ke sampah pemilik) file di dalam folder share
-// dengan akses Edit.
 function sharedDeleteFileFromMenu() {
     closeFileOptions();
     if (!sharedMenuTargetFile) return;
@@ -6340,18 +5284,12 @@ function openSharedFileInfoFromMenu() {
       isiTanggalInfo_(item, () => getSharedFileChunks(item.id, ow, code, vu)); }
     const exifContainer = document.getElementById('info-exif-container');
     exifContainer.innerHTML = '';
-    // FIX: metadata kamera (EXIF) sekarang juga berlaku di halaman shared --
-    // sebelumnya cuma tersedia di Drive milik sendiri. Diambil lewat rute
-    // shared (get_chunks + shareId), yang tetap divalidasi izin akses di server.
     if (['jpg','jpeg','png','webp','tiff','tif','heic','heif','avif','cr2','nef','arw','dng','raw','rw2','orf','pef','srw'].includes(ext)) {
         loadExifForSharedFile(item, exifContainer);
     }
     document.getElementById('file-info-modal').style.display = 'flex';
 }
 
-// Versi shared dari loadExifForCurrentFile() -- ambil chunk lewat rute
-// shared (get_chunks + shareId/viewerUid, tetap tervalidasi server), lalu
-// pakai parseAndShowExif() yang sama (generik, tidak peduli sumber blobnya).
 async function loadExifForSharedFile(item, exifContainer) {
     exifContainer.innerHTML = `<div style="font-size:12.5px; color:var(--primary); margin-top:12px; display:flex; align-items:center; gap:6px;"><span class="spinner" style="width:14px; height:14px; border-width:2px; border-top-color:var(--primary);"></span> Memuat metadata foto...</div>`;
     try {
@@ -6377,9 +5315,6 @@ function openSharedFolderMenu(e, folderPath) {
     sharedMenuTargetFolderPath = folderPath;
     document.getElementById('opt-file-title').innerText = folderPath.split('/').pop();
     document.getElementById('opt-file-title').title = folderPath.split('/').pop();
-    // FIX: subfolder di dalam share dengan akses Edit juga boleh diganti
-    // nama & dihapus (dipindahkan ke sampah pemilik beserta isinya), sama
-    // seperti file.
     let editItemsHTML = '';
     const folderItemRole = (sharedContentsCache.subfolderRoles || {})[folderPath];
     if (sharedUploadFabRole === 'edit' && folderItemRole !== 'view') {
@@ -6388,18 +5323,11 @@ function openSharedFolderMenu(e, folderPath) {
         <div class="action-menu-item" onclick="sharedRenameFolderFromMenu()"><span class="material-symbols-rounded">edit</span> Ganti Nama</div>
         <div class="action-menu-item danger" onclick="sharedDeleteFolderFromMenu()"><span class="material-symbols-rounded">delete</span> Buang ke Sampah</div>`;
     }
-    // FITUR "SALIN LINK PER-ITEM": cuma muncul kalau folder ini SUDAH punya
-    // link berbagi sendiri (bukan cuma warisan dari folder induk yang sedang
-    // dibuka) dan privasinya bukan 'private' -- kalau privasinya private,
-    // linknya cuma bisa dibuka pemiliknya sendiri, jadi tidak ada gunanya
-    // untuk disalin.
     const shareInfo = (sharedContentsCache.subfolderShares || {})[folderPath];
     let copyLinkHTML = '';
     if (shareInfo && shareInfo.privacy) {
-        // punya pengaturan berbagi SENDIRI -> pakai linknya sendiri (kecuali private)
         copyLinkHTML = `<div class="action-menu-item" onclick="copySharedSubItemLink('${shareInfo.shareId}')"><span class="material-symbols-rounded">link</span> Salin Link</div>`;
     } else {
-        // tidak punya pengaturan sendiri -> link khusus folder ini, ikut akses folder induk (realtime)
         copyLinkHTML = COPY_LINK_ITEM_HTML_("copySharedDeepLink('folder')");
     }
     document.getElementById('file-opt-container').innerHTML = `
@@ -6410,8 +5338,6 @@ function openSharedFolderMenu(e, folderPath) {
     `;
     document.getElementById('file-options-modal').style.display = 'flex';
 }
-// Salin link berbagi milik SENDIRI dari sebuah item (file/folder) di dalam
-// folder yang sedang dibagikan -- dipakai baik dalam mode Lihat maupun Edit.
 function copySharedSubItemLink(shareId) {
     closeFileOptions();
     const link = buildShareLink(shareId);
@@ -6420,10 +5346,6 @@ function copySharedSubItemLink(shareId) {
         document.execCommand('copy'); document.body.removeChild(tmp); showToast("Link disalin!", false);
     });
 }
-// FIX: subfolder di dalam share dengan akses Edit sekarang juga bisa
-// diganti nama (dulu cuma file yang bisa) -- memanggil action backend
-// 'shared_rename_folder' yang mem-validasi cakupan & mengkaskade path ke
-// semua sub-folder/file/share di dalamnya.
 async function sharedRenameFolderFromMenu() {
     closeFileOptions();
     if (!sharedMenuTargetFolderPath) return;
@@ -6454,14 +5376,10 @@ async function sharedRenameFolderFromMenu() {
     if (v.ok) {
         markRecentWrite(pendingShareCode);
         showToast("Nama folder berhasil diubah.", false);
-        // Render dari hasil live (bukan gviz yang bisa basi). Posisi viewer
-        // (di folder induk) tidak berubah.
         const rr = v.res;
         renderSharedFolderBody({ ownerId: rr.ownerId, ownerName: rr.ownerName, itemType: 'folder', item: rr.item, role: rr.role }, pendingShareCode, sharedViewerUid, (rr.item && rr.item.path) || sharedCurrentPath);
     } else { showToast("Gagal mengubah nama folder: perubahan tidak terbaca di server. Silakan coba lagi.", true); }
 }
-// FIX: hapus (pindahkan ke sampah pemilik) subfolder beserta isinya, di
-// dalam folder share dengan akses Edit.
 function sharedDeleteFolderFromMenu() {
     closeFileOptions();
     if (!sharedMenuTargetFolderPath) return;
@@ -6482,10 +5400,6 @@ function downloadSharedFolderFromMenu() {
     buildAndDownloadSharedZip(sharedMenuTargetFolderPath, sharedMenuTargetFolderPath.split('/').pop(), false);
 }
 
-
-// ==========================================
-// UNIVERSAL FILE PREVIEW
-// ==========================================
 const CODE_EXTENSIONS = new Set(['js','ts','jsx','tsx','py','java','c','cpp','h','hpp','cs','go','rs','php','rb','swift','kt','kts','dart','lua','sh','bash','bat','ps1','html','htm','css','scss','sass','json','xml','yaml','yml','sql','vue','svelte','md','txt','log','ini','conf','env']);
 const IMAGE_EXTENSIONS = new Set(['jpg','jpeg','png','webp','gif','bmp','svg','tif','tiff','avif','ico','heic','heif','cr2','nef','arw','dng','raw','rw2','orf','pef','srw']);
 const VIDEO_EXTENSIONS = new Set(['mp4','webm','mov','mkv','m4v','avi','ogv']);
@@ -6496,11 +5410,6 @@ function escapeHtml(s) { return String(s ?? '').replace(/[&<>'"]/g, c => ({'&':'
 function previewLoading(container, text='Memuat pratinjau...', percent=null) {
     container.innerHTML = `<div style="width:min(520px,90%);text-align:center;color:#fff;"><div class="spinner" style="margin:auto;border-color:rgba(255,255,255,.2);border-top-color:var(--accent);"></div><p style="margin-top:12px;">${escapeHtml(text)}</p>${percent!==null?`<div class="progress-track preview-progress" style="margin:14px auto 0;background:rgba(255,255,255,.15)"><div class="progress-fill" id="preview-progress-bar" style="width:${percent}%"></div></div><div id="preview-progress-text" style="margin-top:7px;font-size:12px;opacity:.8">${percent}%</div>`:''}</div>`;
 }
-// Jalur decode native KEDUA -- dipakai kalau createImageBitmap gagal.
-// Sebagian browser/versi punya dukungan codec yang beda antara API
-// createImageBitmap vs elemen <img> biasa (mis. sebagian kasus HEIC/AVIF),
-// jadi ini kesempatan kedua sebelum benar-benar dianggap "tidak bisa
-// didekode sama sekali".
 function tryDecodeViaImgTag(blob, timeoutMs = 4000) {
     return new Promise((resolve) => {
         const url = URL.createObjectURL(blob);
@@ -6528,13 +5437,10 @@ async function convertImageToWebP(blob, maxBytes=5*1024*1024) {
     if (!blob || !String(blob.type).startsWith('image/')) return null;
     if (blob.type === 'image/webp' && blob.size <= maxBytes) return blob;
 
-    // PATCH: dulu cuma coba 1 cara decode (createImageBitmap) -- kalau itu
-    // gagal langsung nyerah. Sekarang dicoba 2 cara sebelum benar2 nyerah,
-    // supaya lebih banyak kasus format "aneh" tetap berhasil didekode.
     let source = await createImageBitmap(blob).catch(()=>null);
     let isBitmap = !!source;
     if (!source) source = await tryDecodeViaImgTag(blob);
-    if (!source) return null; // benar-benar tidak ada satupun cara browser ini bisa mendekodenya
+    if (!source) return null;
 
     let w = source.width, h = source.height;
     let scale = Math.min(1, Math.sqrt(maxBytes / Math.max(blob.size,1)) * 1.25);
@@ -6597,7 +5503,7 @@ async function drawAudioWave(container, audioUrl) {
     const waveGradient = document.getElementById('wave-gradient');
     const playheadLine = document.getElementById('playhead-line');
     const loadingText = document.getElementById('wave-loading');
-    
+
     const btnPlay = document.getElementById('btn-play');
     const btnRw = document.getElementById('btn-rw');
     const btnFf = document.getElementById('btn-ff');
@@ -6627,14 +5533,14 @@ async function drawAudioWave(container, audioUrl) {
     btnRw.onclick = () => { audio.currentTime = Math.max(0, audio.currentTime - 10); };
     btnFf.onclick = () => { audio.currentTime = Math.min(audio.duration, audio.currentTime + 10); };
 
-    let isDragging = false; 
-    let isWaveformReady = false; // KUNCI UTAMA: Menahan swipe sebelum grafik siap
+    let isDragging = false;
+    let isWaveformReady = false;
 
     audio.ontimeupdate = () => {
-        if (isDragging) return; 
+        if (isDragging) return;
         const percent = (audio.currentTime / audio.duration) * 100 || 0;
         timeCurrent.innerText = formatTime(audio.currentTime);
-        
+
         canvasProg.style.clipPath = `inset(0 ${100 - percent}% 0 0)`;
         playheadLine.style.left = `${percent}%`;
         waveGradient.style.width = `${percent}%`;
@@ -6646,12 +5552,6 @@ async function drawAudioWave(container, audioUrl) {
 
     audio.onloadedmetadata = () => {
         timeTotal.innerText = formatTime(audio.duration);
-        // FIX: dulu Play/RW/FF dikunci sampai SELURUH file audio selesai
-        // di-fetch penuh + didekode (cuma buat gambar waveform) -- padahal
-        // <audio> ini sendiri sudah streaming lewat worker (Range request),
-        // jadi bisa mulai main jauh lebih cepat. Sekarang begitu metadata
-        // siap (butuh sedikit data awal doang), playback langsung dibuka;
-        // waveform-nya nyusul digambar di background tanpa ngunci apa pun.
         if (!isWaveformReady) {
             isWaveformReady = true;
             waveContainer.style.cursor = 'pointer';
@@ -6664,36 +5564,35 @@ async function drawAudioWave(container, audioUrl) {
     const updatePositionFromEvent = (clientX) => {
         const rect = waveContainer.getBoundingClientRect();
         let percent = (clientX - rect.left) / rect.width;
-        percent = Math.max(0, Math.min(1, percent)); 
-        
+        percent = Math.max(0, Math.min(1, percent));
+
         canvasProg.style.clipPath = `inset(0 ${100 - (percent * 100)}% 0 0)`;
         playheadLine.style.left = `${percent * 100}%`;
         waveGradient.style.width = `${percent * 100}%`;
-        
+
         if (audio.duration) {
             timeCurrent.innerText = formatTime(percent * audio.duration);
         }
         return percent;
     };
 
-    // --- EVENT LISTENER DENGAN PROTEKSI ---
     waveContainer.addEventListener('pointerdown', (e) => {
-        if (!isWaveformReady) return; // BLOKIR JIKA BELUM SIAP
+        if (!isWaveformReady) return;
         isDragging = true;
         waveContainer.setPointerCapture(e.pointerId);
         updatePositionFromEvent(e.clientX);
     });
 
     waveContainer.addEventListener('pointermove', (e) => {
-        if (!isWaveformReady || !isDragging) return; // BLOKIR JIKA BELUM SIAP
+        if (!isWaveformReady || !isDragging) return;
         updatePositionFromEvent(e.clientX);
     });
 
     waveContainer.addEventListener('pointerup', (e) => {
-        if (!isWaveformReady || !isDragging) return; // BLOKIR JIKA BELUM SIAP
+        if (!isWaveformReady || !isDragging) return;
         isDragging = false;
         waveContainer.releasePointerCapture(e.pointerId);
-        
+
         const percent = updatePositionFromEvent(e.clientX);
         if (audio.duration) {
             audio.currentTime = percent * audio.duration;
@@ -6707,33 +5606,20 @@ async function drawAudioWave(container, audioUrl) {
     try {
         const response = await fetch(audioUrl);
         const arrayBuffer = await response.arrayBuffer();
-        
-        // FIX PERFORMA: dulu decodeAudioData() didekode di sample rate ASLI
-        // file (biasanya 44.1kHz/48kHz) padahal cuma dipakai untuk menggambar
-        // 110 batang -- untuk file panjang (misal audio 1 jam), itu berarti
-        // mendekode puluhan JUTA sample cuma buat dibuang lewat rata-rata.
-        // Sekarang AudioContext dipaksa pakai sample rate RENDAH (8kHz, batas
-        // bawah yang didukung semua browser) -- decodeAudioData otomatis
-        // resample ke situ, jadi jumlah sample yang perlu diproses turun
-        // drastis (~5-6x lebih sedikit dari 44.1kHz) tanpa mengubah bentuk
-        // visual waveform-nya sama sekali (toh cuma jadi 110 batang).
+
         let audioCtx;
         try { audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 8000 }); }
-        catch (e) { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } // fallback kalau browser menolak sampleRate custom
+        catch (e) { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
         const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-        audioCtx.close?.(); // konteksnya cuma dipakai buat decode, tidak perlu tetap hidup
+        audioCtx.close?.();
 
         const rawData = audioBuffer.getChannelData(0);
-        const samples = 110; 
+        const samples = 110;
         const blockSize = Math.floor(rawData.length / samples) || 1;
-        // FIX PERFORMA #2: dulu loop dalam menjumlah SEMUA sample di tiap blok
-        // (bisa ribuan iterasi/blok). Sekarang cukup "mengintip" lewat stride
-        // maksimal ~250 titik per blok -- cukup representatif untuk digambar
-        // sebagai 1 batang, tapi jauh lebih sedikit iterasi untuk blok besar.
         const maxPeeksPerBlock = 250;
         const stride = Math.max(1, Math.floor(blockSize / maxPeeksPerBlock));
         const filteredData = [];
-        
+
         for (let i = 0; i < samples; i++) {
             let blockStart = blockSize * i;
             let blockEnd = Math.min(blockStart + blockSize, rawData.length);
@@ -6753,15 +5639,15 @@ async function drawAudioWave(container, audioUrl) {
             canvas.height = waveContainer.clientHeight || 130;
             const ctx = canvas.getContext('2d');
             ctx.fillStyle = color;
-            
+
             const barWidth = canvas.width / samples;
-            const barSpacing = 2; 
-            
+            const barSpacing = 2;
+
             for (let i = 0; i < samples; i++) {
-                const height = Math.max(3, normalizedData[i] * (canvas.height - 40)); 
+                const height = Math.max(3, normalizedData[i] * (canvas.height - 40));
                 const x = i * barWidth;
                 const y = (canvas.height - height) / 2;
-                
+
                 ctx.beginPath();
                 if (ctx.roundRect) {
                     ctx.roundRect(x, y, barWidth - barSpacing, height, 4);
@@ -6772,17 +5658,14 @@ async function drawAudioWave(container, audioUrl) {
             }
         };
 
-        drawCanvas(canvasBg, '#4b5563'); 
-        drawCanvas(canvasProg, '#34d399'); 
+        drawCanvas(canvasBg, '#4b5563');
+        drawCanvas(canvasProg, '#34d399');
 
-        // === SEMUA SUDAH SIAP ===
         loadingText.style.display = 'none';
-        
-        // Buka gembok swipe dan ubah kursor
-        isWaveformReady = true; 
-        waveContainer.style.cursor = 'pointer'; 
 
-        // Nyalakan tombol
+        isWaveformReady = true;
+        waveContainer.style.cursor = 'pointer';
+
         btnPlay.disabled = false; btnPlay.style.opacity = '1'; btnPlay.style.cursor = 'pointer';
         btnRw.disabled = false; btnRw.style.opacity = '1'; btnRw.style.cursor = 'pointer';
         btnFf.disabled = false; btnFf.style.opacity = '1'; btnFf.style.cursor = 'pointer';
@@ -6790,8 +5673,7 @@ async function drawAudioWave(container, audioUrl) {
     } catch (err) {
         console.error("Gagal merender waveform:", err);
         loadingText.innerHTML = '<span class="material-symbols-rounded" style="font-size:16px; margin-right:5px;">error</span> Gagal memuat grafik';
-        
-        // Tetap nyalakan tombol dan izinkan swipe (fallback) jika error rendering tapi audio bisa jalan
+
         isWaveformReady = true;
         waveContainer.style.cursor = 'pointer';
 
@@ -6801,14 +5683,8 @@ async function drawAudioWave(container, audioUrl) {
     }
 }
 
-
 async function renderPreviewContent(url, ext, container, blob) {
     ext = (ext||'').toLowerCase();
-    // Transisi morph/fade dari spinner loading ke konten pratinjau final.
-    // Class ditempel di container (bukan konten di dalamnya) supaya tetap
-    // jalan apa pun jenis kontennya (gambar/video/pdf/dst) yang diisi di
-    // bawah oleh masing-masing cabang; reflow paksa dulu biar animasi selalu
-    // restart walau container ini sebelumnya sudah pernah dipakai.
     if (container) {
         container.classList.remove('fade-in-content');
         void container.offsetWidth;
@@ -6833,45 +5709,19 @@ async function renderPreviewContent(url, ext, container, blob) {
                         displayUrl = trackPreviewUrl(URL.createObjectURL(rawThumbBlob));
                         isRawExtractedPreview = true;
                     }
-                } catch (e) { /* kalau gagal ekstrak, tetap coba tampilkan url asli di bawah */ }
+                } catch (e) { }
             }
-            // PATCH: preview yang diekstrak dari RAW sebelumnya cuma dikasih
-            // max-width/max-height, jadi kalau resolusi hasil ekstraksinya
-            // rendah (mis. yang ketemu cuma thumbnail kecil, bukan preview
-            // besar), gambar tampil kecil ngambang di tengah. Sekarang
-            // khusus untuk preview hasil ekstraksi RAW, dipaksa mengisi
-            // lebar penuh (width:100%) dengan tinggi menyesuaikan proporsi,
-            // supaya tetap terlihat "full" walau resolusi aslinya rendah.
             const imgStyle = isRawExtractedPreview
                 ? 'width:100%; max-height:85vh; object-fit:contain; border-radius:10px;'
                 : 'max-width:100%; max-height:85vh; object-fit:contain; border-radius:10px;';
-            // FIX #3: pesan fallback digeneralisasi (dulu selalu bilang "File RAW"
-            // walau yang gagal tampil bisa juga HEIC/format lain) + selalu tawarkan
-            // tombol download supaya user tetap bisa akses filenya.
-            container.innerHTML=`<div style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;"><img class="preview-media" src="${displayUrl}" alt="Preview" style="${imgStyle}" onerror="this.closest('div').innerHTML='<div style=&quot;color:#fff;text-align:center;max-width:420px;&quot;><span class=&quot;material-symbols-rounded&quot; style=&quot;font-size:48px;&quot;>broken_image</span><p style=&quot;margin-top:10px;font-size:13px;&quot;>Browser Anda tidak bisa menampilkan pratinjau format ini secara langsung.</p><button class=&quot;btn-primary&quot; style=&quot;margin-top:14px;padding:8px 18px;&quot; onclick=&quot;downloadSelectedFile()&quot;>Download Berkas</button></div>'"></div>`; 
+            container.innerHTML=`<div style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;"><img class="preview-media" src="${displayUrl}" alt="Preview" style="${imgStyle}" onerror="this.closest('div').innerHTML='<div style=&quot;color:#fff;text-align:center;max-width:420px;&quot;><span class=&quot;material-symbols-rounded&quot; style=&quot;font-size:48px;&quot;>broken_image</span><p style=&quot;margin-top:10px;font-size:13px;&quot;>Browser Anda tidak bisa menampilkan pratinjau format ini secara langsung.</p><button class=&quot;btn-primary&quot; style=&quot;margin-top:14px;padding:8px 18px;&quot; onclick=&quot;downloadSelectedFile()&quot;>Download Berkas</button></div>'"></div>`;
             return;
         }
         if (VIDEO_EXTENSIONS.has(ext)) {
-            const u=trackPreviewUrl(url); 
-            // PATCH: player video sebelumnya pakai library Plyr (kontrolnya
-            // bawaan library, ikut style default Plyr). Sekarang diganti
-            // dengan UI player buatan sendiri: tombol play/pause, volume,
-            // timeline yang bisa digeser, dan penunjuk durasi -- lihat
-            // initCustomVideoPlayer() di bawah.
+            const u=trackPreviewUrl(url);
             container.innerHTML = buildCustomVideoPlayerHTML(u);
             const v = document.getElementById('preview-video');
-            // FIX #3: pasang listener 'error' -- beberapa codec di dalam mkv/mov/avi
-            // tidak didukung native oleh browser, video tag akan diam saja tanpa ini.
             v.addEventListener('error', () => {
-                // FIX: kode error 4 (MEDIA_ERR_SRC_NOT_SUPPORTED) di Safari BUKAN
-                // cuma dipicu codec yang tidak didukung -- Safari juga melempar
-                // kode yang SAMA persis kalau server streaming (Cloudflare Worker
-                // /stream) tidak mengirim header "Accept-Ranges: bytes" + respons
-                // "206 Partial Content" yang benar untuk permintaan Range. Chrome/
-                // Android lebih toleran dan sering tetap main walau header itu
-                // hilang, makanya gejalanya "cuma di iPhone Safari doang". Pesan
-                // di bawah dibedakan supaya gak nyasar user ngira videonya rusak
-                // padahal soal dukungan Range di sisi Worker.
                 const code = v.error && v.error.code;
                 const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
                 let msg = 'Video ini memakai codec yang tidak didukung browser Anda dan tidak bisa diputar langsung.';
@@ -6891,9 +5741,9 @@ async function renderPreviewContent(url, ext, container, blob) {
             const host=document.getElementById('pdf-pages');
             for(let i=1;i<=pdf.numPages;i++){
                 const page=await pdf.getPage(i);
-                const vp=page.getViewport({scale:2.0}); // Skala 2x dipertahankan untuk zoom HD
-                const c=document.createElement('canvas'); 
-                c.width=vp.width; c.height=vp.height; 
+                const vp=page.getViewport({scale:2.0});
+                const c=document.createElement('canvas');
+                c.width=vp.width; c.height=vp.height;
                 c.style.maxWidth='100%'; c.style.height='auto'; c.style.margin='0 auto 16px';
                 host.appendChild(c);
                 await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
@@ -6902,33 +5752,24 @@ async function renderPreviewContent(url, ext, container, blob) {
         }
         if (['xlsx','xls','xlsm','csv','ods'].includes(ext)) {
             if(!window.XLSX) throw new Error('SheetJS belum tersedia'); const wb=XLSX.read(await blob.arrayBuffer(),{type:'array'});
-            // Tabel tetap memiliki background putih lokal agar tidak tembus warna hitamnya
             container.innerHTML='<div class="preview-table" id="preview-sheet" style="width:100%; height:auto; max-height:85vh; overflow:auto; padding:16px;"></div>'; const host=document.getElementById('preview-sheet');
             wb.SheetNames.forEach((name,idx)=>{const title=document.createElement('h4');title.textContent=name;title.style.margin='0 0 8px';host.appendChild(title);const table=XLSX.utils.sheet_to_html(wb.Sheets[name],{editable:false});host.insertAdjacentHTML('beforeend',table);if(idx<wb.SheetNames.length-1)host.insertAdjacentHTML('beforeend','<hr style="margin:16px 0;border:0;border-top:1px solid #cbd5e1">');}); return;
         }
-        if (ext==='docx' && window.docx) { 
-            // File Word dibiarkan background putih agar mirip kertas
-            container.innerHTML='<div id="docx-host" style="width:100%; height:auto; max-height:85vh; overflow:auto; background:#fff; color:#111; padding:20px; border-radius:10px;"></div>'; 
-            await docx.renderAsync(blob,document.getElementById('docx-host')); return; 
+        if (ext==='docx' && window.docx) {
+            container.innerHTML='<div id="docx-host" style="width:100%; height:auto; max-height:85vh; overflow:auto; background:#fff; color:#111; padding:20px; border-radius:10px;"></div>';
+            await docx.renderAsync(blob,document.getElementById('docx-host')); return;
         }
         if (CODE_EXTENSIONS.has(ext) || String(blob.type).startsWith('text/')) {
-            const text=await blob.text(); 
-            // Preview kode kembali ke background gelap bawaan (diambil dari style CSS)
-            container.innerHTML=`<pre class="preview-code" style="width:100%; height:auto; max-height:85vh; overflow:auto; padding:16px; font-size:15px; border-radius:8px;"><code class="language-${escapeHtml(ext||'plaintext')}">${escapeHtml(text)}</code></pre>`; 
+            const text=await blob.text();
+            container.innerHTML=`<pre class="preview-code" style="width:100%; height:auto; max-height:85vh; overflow:auto; padding:16px; font-size:15px; border-radius:8px;"><code class="language-${escapeHtml(ext||'plaintext')}">${escapeHtml(text)}</code></pre>`;
             if(window.hljs) hljs.highlightElement(container.querySelector('code')); return;
         }
         if (['pptx','ppt','odp'].includes(ext)) { container.innerHTML='<div style="color:#fff;text-align:center;max-width:520px;padding:20px;">Format presentasi ini belum dapat dirender penuh di browser. Silakan download untuk membuka dengan aplikasi presentasi.</div>'; return; }
-        
+
         container.innerHTML=`<div style="color:#fff;text-align:center;max-width:520px;padding:20px;"><span class="material-symbols-rounded" style="font-size:54px;">draft</span><p style="margin-top:12px">Preview untuk <b>.${escapeHtml(ext||'file')}</b> belum didukung browser.</p></div>`;
     } catch(e) { container.innerHTML=`<div style="color:#ef4444;text-align:center;padding:24px;">Gagal memuat preview: ${escapeHtml(e.message)}</div>`; }
 }
 
-// ==========================================
-// CUSTOM VIDEO PLAYER (ganti Plyr)
-// Player video sendiri: play/pause, volume, timeline geser + durasi.
-// Video-nya sendiri tetap di-stream lewat Cloudflare Worker seperti
-// sebelumnya -- yang diganti cuma UI kontrolnya.
-// ==========================================
 function buildCustomVideoPlayerHTML(src) {
     return `
     <div class="custom-video-player" id="custom-video-wrap">
@@ -7013,7 +5854,6 @@ function initCustomVideoPlayer(video) {
     });
     video.addEventListener('ended', () => { setPlayIcon(false); wrap.classList.remove('is-playing'); });
 
-    // --- Timeline: klik & geser (mouse + touch) untuk seek ---
     let isScrubbing = false;
     const seekToClientX = (clientX) => {
         if (!video.duration) return;
@@ -7032,7 +5872,6 @@ function initCustomVideoPlayer(video) {
     window.addEventListener('mouseup', () => { isScrubbing = false; });
     window.addEventListener('touchend', () => { isScrubbing = false; });
 
-    // --- Volume ---
     btnMute.addEventListener('click', () => {
         video.muted = !video.muted;
         btnMute.innerHTML = `<span class="material-symbols-rounded">${video.muted || video.volume === 0 ? 'volume_off' : 'volume_up'}</span>`;
@@ -7044,14 +5883,12 @@ function initCustomVideoPlayer(video) {
         btnMute.innerHTML = `<span class="material-symbols-rounded">${video.muted ? 'volume_off' : 'volume_up'}</span>`;
     });
 
-    // --- Fullscreen ---
     btnFullscreen.addEventListener('click', () => {
         if (document.fullscreenElement) { document.exitFullscreen().catch(()=>{}); }
         else if (wrap.requestFullscreen) { wrap.requestFullscreen().catch(()=>{}); }
-        else if (video.webkitEnterFullscreen) { video.webkitEnterFullscreen(); } // fallback iOS Safari
+        else if (video.webkitEnterFullscreen) { video.webkitEnterFullscreen(); }
     });
 
-    // --- Auto-hide control bar saat video sedang diputar & idle ---
     let hideTimer = null;
     const showControls = () => {
         wrap.classList.add('show-controls');
@@ -7070,7 +5907,6 @@ async function getOwnerFileBlob(fileId, onProgress, signal) {
     const parts=await reconstructFileParts(chunks,onProgress,signal); return new Blob(parts);
 }
 function previewFile(fileId, format, displayName) {
-    // 1. Tentukan antrean berdasarkan lokasi saat ini (Folder, Beranda, atau Sampah)
     let currentViewData = [];
     if (currentTab === 'trash') {
         const trashedFolderPaths = new Set((stateArray.trash || []).filter(f => f.format === 'sys_folder').map(f => f.id));
@@ -7078,39 +5914,34 @@ function previewFile(fileId, format, displayName) {
     } else if (currentTab === 'files') {
         currentViewData = stateArray.active || [];
     } else {
-        // Untuk 'home' atau 'folders', ambil file yang foldernya sama dengan path saat ini
         currentViewData = (stateArray.active || []).filter(f => (f.folder && f.folder !== "#*null*#" ? f.folder : '') === currentPath);
     }
-    
-    // 2. Singkirkan tipe folder dari antrean geser layar
+
     previewQueue = currentViewData.filter(f => f.format !== 'sys_folder');
     currentPreviewIndex = previewQueue.findIndex(f => f.id === fileId);
 
-    if (currentPreviewIndex === -1) return; // Fallback jika tidak ditemukan
+    if (currentPreviewIndex === -1) return;
 
     document.getElementById('preview-modal').style.display = 'flex';
-    enableNativeZoom(); 
+    enableNativeZoom();
     loadPreviewItem(currentPreviewIndex);
 }
 
-
 async function loadPreviewItem(index) {
-    // Batalkan proses loading file sebelumnya secara instan jika ada
     if(globalAbortController) {
         globalAbortController.abort();
     }
-    const controller = new AbortController(); 
+    const controller = new AbortController();
     globalAbortController = controller;
 
     currentPreviewIndex = index;
     const item = previewQueue[index];
     const format = item.format;
     const ext = (format || '').toLowerCase();
-    
+
     let displayName = item.name;
     if (ext && !displayName.toLowerCase().endsWith('.' + ext)) displayName += '.' + ext;
 
-    // Update Teks Judul (1 baris) & Nama Folder
     const titleEl = document.getElementById('preview-filename');
     setNameExt_(titleEl, item.name, ext);
     titleEl.style.whiteSpace = 'nowrap';
@@ -7122,7 +5953,6 @@ async function loadPreviewItem(index) {
     if(currentTab === 'trash') fText = 'Di Dalam Sampah';
     document.getElementById('preview-folder-info').innerHTML = `<span class="material-symbols-rounded" style="font-size: 14px;">${currentTab === 'trash' ? 'delete' : 'folder'}</span> ${escapeHtml(fText)}`;
 
-    // Update Tombol Aksi
     const actionContainer = document.getElementById('preview-action-btns');
     if (currentTab === 'trash') {
         actionContainer.innerHTML = `
@@ -7148,34 +5978,30 @@ async function loadPreviewItem(index) {
             <h3 style="margin-top:16px; font-size:18px;">Format tidak disupport</h3>
             <p style="margin-top:8px; font-size:14px; color:var(--text-muted); max-width:400px;">File <b>.${escapeHtml(ext||'file')}</b> tidak dapat dipreview. Gunakan tombol navigasi untuk melihat file selanjutnya.</p>
         </div>`;
-        return; 
+        return;
     }
 
     previewLoading(c, 'Menyiapkan preview...', 0);
-    
-    try { 
-        // 1. JIKA FILE ADALAH VIDEO / AUDIO (Pakai Metode Streaming Cloudflare)
+
+    try {
         if (VIDEO_EXTENSIONS.has(ext) || AUDIO_EXTENSIONS.has(ext)) {
             const res = await callGasAPI('get_chunks', { fileId: item.id, ownerId: currentOwnerId });
             if (!res || !res.success) throw new Error(res.message || 'Metadata file tidak ditemukan.');
-            let chunks = res.data; if (typeof chunks === 'string') chunks = JSON.parse(chunks); 
+            let chunks = res.data; if (typeof chunks === 'string') chunks = JSON.parse(chunks);
             chunks.sort((a, b) => a.part - b.part);
 
             previewLoading(c, 'Menghubungkan ke server streaming...', 100);
-            
-            // Dapatkan URL Telegram lalu lempar ke Worker Proxy
+
             const directUrls = await getDirectTelegramUrls(chunks, controller.signal);
-            
-            // Perbaikan krusial: encodeURIComponent membungkus Base64 agar karakter '+' aman!
+
             const encodedUrls = encodeURIComponent(btoa(JSON.stringify(directUrls)));
             const mime = mimeFromExt(ext);
             const activeWorker = getRandomWorker();
-            
+
             const streamUrl = `${activeWorker}/stream?token=${WORKER_PASSWORD}&size=${item.size}&mime=${encodeURIComponent(mime)}&urls=${encodedUrls}`;
 
             await renderPreviewContent(streamUrl, format, c, null);
-        } 
-        // 2. JIKA FILE SELAIN VIDEO/AUDIO (Unduh dan Tampilkan Biasa)
+        }
         else {
             let blob;
             if (IMAGE_EXTENSIONS.has(ext) && item.thumbId) {
@@ -7193,22 +6019,21 @@ async function loadPreviewItem(index) {
                     blob = new Blob([rawBlob], { type: 'image/webp' });
                 }
             }
-            
+
             if (!blob) {
                 blob = await getOwnerFileBlob(item.id, (p)=>{
                     if (controller.signal.aborted) return;
                     const b = document.getElementById('preview-progress-bar'), t = document.getElementById('preview-progress-text');
                     if(b) b.style.width = p + '%';
                     if(t) t.innerText = p + '%';
-                }, controller.signal); 
+                }, controller.signal);
             }
-            
-            const u = trackPreviewUrl(URL.createObjectURL(blob)); 
-            await renderPreviewContent(u, format, c, blob); 
+
+            const u = trackPreviewUrl(URL.createObjectURL(blob));
+            await renderPreviewContent(u, format, c, blob);
         }
     }
     catch(e){
-        // Sembunyikan pesan gagal jika disebabkan oleh navigasi/skip (Dibatalkan)
         if(e.name !== 'AbortError' && !e.message.includes('Dibatalkan')) {
             c.innerHTML = `<div style="color:#ef4444;text-align:center;padding:24px;">Gagal memuat preview: ${escapeHtml(e.message)}</div>`;
         }
@@ -7236,25 +6061,23 @@ async function loadSharedCardThumbnail(file, ext, containerId, shareId, viewerUi
 }
 
 function openSharedFilePreviewModal(item, shareId, viewerUid) {
-    // Hanya masukkan ke antrean file-file yang berada di dalam folder share ini saja
     sharedPreviewQueue = sharedContentsCache.files || [];
     if(sharedPreviewQueue.length === 0) sharedPreviewQueue = [item];
-    
+
     currentSharedPreviewIndex = sharedPreviewQueue.findIndex(f => f.id === item.id);
-    
+
     if (currentSharedPreviewIndex === -1) return;
 
     document.getElementById('preview-modal').style.display = 'flex';
-    enableNativeZoom(); 
+    enableNativeZoom();
     loadSharedPreviewItem(currentSharedPreviewIndex, shareId, viewerUid);
 }
-
 
 async function loadSharedPreviewItem(index, shareId, viewerUid) {
     if(globalAbortController) {
         globalAbortController.abort();
     }
-    const controller = new AbortController(); 
+    const controller = new AbortController();
     globalAbortController = controller;
 
     currentSharedPreviewIndex = index;
@@ -7290,11 +6113,11 @@ async function loadSharedPreviewItem(index, shareId, viewerUid) {
             <h3 style="margin-top:16px; font-size:18px;">Format tidak disupport</h3>
             <p style="margin-top:8px; font-size:14px; color:var(--text-muted); max-width:400px;">File <b>.${escapeHtml(ext||'file')}</b> tidak dapat dipreview. Gunakan tombol navigasi untuk file selanjutnya.</p>
         </div>`;
-        return; 
+        return;
     }
 
     previewLoading(c, 'Menyiapkan preview...', 0);
-    
+
     try {
         const ownerIdForChunks = (pendingShareResolved && pendingShareResolved.ownerId) || (sharedRootItem && sharedRootItem.ownerId);
         const chunkRes = await getSharedFileChunks(item.id, ownerIdForChunks, shareId, viewerUid);
@@ -7302,22 +6125,19 @@ async function loadSharedPreviewItem(index, shareId, viewerUid) {
         let chunks = chunkRes.data; if (typeof chunks === 'string') chunks = JSON.parse(chunks);
         chunks.sort((a, b) => a.part - b.part);
 
-        // 1. JIKA FILE ADALAH VIDEO / AUDIO (Pakai Metode Streaming Cloudflare)
         if (VIDEO_EXTENSIONS.has(ext) || AUDIO_EXTENSIONS.has(ext)) {
             previewLoading(c, 'Menghubungkan ke server streaming...', 100);
-            
+
             const directUrls = await getDirectTelegramUrls(chunks, controller.signal);
-            
-            // Perbaikan krusial: encodeURIComponent membungkus Base64 agar karakter '+' aman!
+
             const encodedUrls = encodeURIComponent(btoa(JSON.stringify(directUrls)));
             const mime = mimeFromExt(ext);
             const activeWorker = getRandomWorker();
-            
+
             const streamUrl = `${activeWorker}/stream?token=${WORKER_PASSWORD}&size=${item.size}&mime=${encodeURIComponent(mime)}&urls=${encodedUrls}`;
 
             await renderPreviewContent(streamUrl, format, c, null);
         }
-        // 2. JIKA FILE SELAIN VIDEO/AUDIO
         else {
             const parts = await reconstructFileParts(chunks, (p) => {
                 if (controller.signal.aborted) return;
@@ -7325,27 +6145,25 @@ async function loadSharedPreviewItem(index, shareId, viewerUid) {
                 if(b) b.style.width = p + '%';
                 if(t) t.innerText = p + '%';
             }, controller.signal);
-            
+
             const blob = new Blob(parts, { type: mimeFromExt(item.format) });
             const url = URL.createObjectURL(blob);
             await renderPreviewContent(url, item.format, c, blob);
         }
-    } catch (e) { 
+    } catch (e) {
         if(e.name !== 'AbortError' && !e.message.includes('Dibatalkan')) {
-            c.innerHTML = `<div style="color:#ef4444; text-align:center; padding:24px;">Gagal memuat: ${escapeHtml(e.message)}</div>`; 
+            c.innerHTML = `<div style="color:#ef4444; text-align:center; padding:24px;">Gagal memuat: ${escapeHtml(e.message)}</div>`;
         }
     } finally {
         if(globalAbortController === controller) globalAbortController = null;
     }
 }
-// Bug lama: tombol close di preview-modal & alur shared-polling memanggil
-// closePreviewModal() tapi fungsinya tidak pernah didefinisikan (ReferenceError).
 function closePreviewModal() {
     const modal = document.getElementById('preview-modal');
     if (modal) modal.style.display = 'none';
     if (globalAbortController) { try { globalAbortController.abort(); } catch(e) {} globalAbortController = null; }
     clearPreviewCache();
-    disableNativeZoom(); // KEMBALIKAN KUNCI ZOOM SAAT DITUTUP
+    disableNativeZoom();
 }
 
 function clearPreviewCache() {
@@ -7398,7 +6216,7 @@ function openRenameFolderModal() {
 function closeRenameFolderModal() { if (renameAsk_ && renameAsk_.modalId === 'rename-folder-modal') { finishRenameAsk_(null); return; } document.getElementById('rename-folder-modal').style.display = 'none'; }
 
 async function executeRenameFolder() {
-    if (renameAsk_ && renameAsk_.modalId === 'rename-folder-modal') { finishRenameAsk_(document.getElementById('rename-folder-input').value); return; } // mode halaman shared
+    if (renameAsk_ && renameAsk_.modalId === 'rename-folder-modal') { finishRenameAsk_(document.getElementById('rename-folder-input').value); return; }
     let newName = document.getElementById('rename-folder-input').value.trim();
     if (!newName) return showToast("Nama tidak boleh kosong.", true);
     if (newName.length > 300) return showToast("Nama folder terlalu panjang (maksimal 300 karakter).", true);
@@ -7413,8 +6231,6 @@ async function executeRenameFolder() {
 
     closeRenameFolderModal();
     showLoadingOverlay("Mengganti nama folder...", false, false);
-    // Hanya MENGGANTI NAMA di baris folder itu (oldPath -> newPath); backend
-    // yang mengkaskade ke isi/sub-folder. Tidak ada salin/buat folder baru.
     const res = await callGasAPI('rename_folder_dir', { oldPath: oldPath, newPath: newPath, ownerId: currentOwnerId });
     if (!res || (res.success === false && !res.networkError)) {
         hideLoadingOverlay();
@@ -7425,17 +6241,14 @@ async function executeRenameFolder() {
     const under = (p, base) => p === base || (p && p.startsWith(base + '/'));
     const v = await verifyOwnerData_(d => {
         const newExists = d.folders.some(f => under(f.path, newPath)) || d.active.some(f => under(f.folder, newPath));
-        // Folder lama harus BENAR2 hilang -- kalau masih ada berarti yang
-        // terjadi salin (duplikat), bukan ganti nama -> dianggap gagal.
         const oldGone = !d.folders.some(f => under(f.path, oldPath)) && !d.active.some(f => under(f.folder, oldPath));
         return newExists && oldGone;
     });
     hideLoadingOverlay();
     if (v.ok) {
         stateArray = v.data;
-        // Kalau user lagi berada di dalam folder yang di-rename, ikut pindah ke path barunya.
         if (currentPath === oldPath || currentPath.startsWith(oldPath + '/')) currentPath = newPath + currentPath.substring(oldPath.length);
-        markRecentWrite(currentOwnerId); // cegah polling gviz basi menimpa balik hasil rename
+        markRecentWrite(currentOwnerId);
         lastDataSignature = JSON.stringify(stateArray);
         renderUI();
         showToast("Nama folder berhasil diganti!", false);
@@ -7473,7 +6286,7 @@ async function downloadFolderAsZipOwner() {
             if (globalAbortController.signal.aborted) throw new Error("Dibatalkan");
             n++;
             updateLoadingOverlay(Math.round(n / fileList.length * 90), `Mengunduh file (${n}/${fileList.length})...`);
-            
+
             const chunkRes = await callGasAPI('get_chunks', { fileId: f.id, ownerId: currentOwnerId });
             if (!chunkRes.success) continue;
             let chunks = chunkRes.data; if (typeof chunks === 'string') chunks = JSON.parse(chunks);
@@ -7494,38 +6307,21 @@ async function downloadFolderAsZipOwner() {
     }
 }
 
-async function getSharedDataFromSheets(shareCode, viewerUid, subPath = null, forceLive = false) {
+async function getSharedData_(shareCode, viewerUid, subPath = null, forceLive = false) {
     try {
-        // forceLive: lewati gviz SAMA SEKALI, langsung ke GAS (baca Spreadsheet
-        // live, bukan snapshot cache Google). Dipakai oleh startSharedPolling
-        // untuk memastikan data benar2 ter-refresh secara berkala, bukan cuma
-        // menunggu cache gviz kedaluwarsa sendiri (yang bisa sampai puluhan
-        // detik dan kadang PERNAH kelihatan "sukses" walau isinya masih basi --
-        // itu yang bikin rename kelihatan gak pernah ke-update walau ditunggu).
         if (forceLive) {
             return await callGasAPIFetch('resolve_share', { shareId: shareCode, viewerUid: viewerUid, subPath: subPath });
         }
 
-        // FIX: kalau share ini baru saja diubah (privasi/dll) dalam masa tenang,
-        // gviz kemungkinan besar masih basi -- langsung ke GAS yang selalu fresh,
-        // biar halaman /?share=xxx gak nampilin privasi/isi yang sudah usang.
-        if (isInGvizCooldown(shareCode)) {
+        if (isInWriteCooldown(shareCode)) {
             return await callGasAPIFetch('resolve_share', { shareId: shareCode, viewerUid: viewerUid, subPath: subPath });
         }
 
-        const raw = await fetchRawSheets().catch(() => null);
+        const raw = await fetchRawData_().catch(() => null);
 
         if (raw && raw.sharesRows && raw.sharesRows.length > 0) {
             const shareRow = raw.sharesRows.find(r => String(r[0] || '').trim() === String(shareCode || '').trim());
             if (!shareRow) {
-                // FIX BUG "404 PALSU SAAT RENAME": dulu begitu gviz gak nemu baris
-                // share-nya, LANGSUNG divonis "link tidak valid/dihapus" dan
-                // ditampilkan ke viewer manapun yang lagi buka -- padahal ini
-                // sering cuma race gviz yang belum sinkron pas pemilik baru saja
-                // rename folder/ubah privasi (linknya sendiri sebenarnya masih
-                // ada). Sekarang sebelum divonis hilang, dikonfirmasi dulu lewat
-                // GAS (selalu baca live, gak ada cache) -- baru kalau GAS JUGA
-                // bilang gak ada, baru itu beneran dianggap hilang.
                 return await callGasAPIFetch('resolve_share', { shareId: shareCode, viewerUid: viewerUid, subPath: subPath });
             }
 
@@ -7538,31 +6334,18 @@ async function getSharedDataFromSheets(shareCode, viewerUid, subPath = null, for
             try { allowedUsers = JSON.parse(shareRow[6] || '[]'); } catch(e){}
             const linkRole = String(shareRow[9] || 'view').trim();
 
-            // =========================================================
-            // VALIDASI EKSISTENSI (Biar langsung 404 kalau masuk sampah)
-            // =========================================================
             let activeItemRow = null;
             if (itemType === 'file') {
-                activeItemRow = raw.sheet1Rows.find(r => String(r[0] || '').trim() === itemId && String(r[8] || '').trim() === ownerId);
+                activeItemRow = raw.fileRows.find(r => String(r[0] || '').trim() === itemId && String(r[8] || '').trim() === ownerId);
             } else if (itemType === 'folder') {
                 activeItemRow = raw.folderRows.find(r => String(r[0] || '').trim() === itemId && String(r[1] || '').trim() === ownerId);
-                if (activeItemRow && !shareRowMatchesFolder_(raw, shareRow)) activeItemRow = null; // ID beda = folder lain
+                if (activeItemRow && !shareRowMatchesFolder_(raw, shareRow)) activeItemRow = null;
             }
 
             if (!activeItemRow) {
-                // FIX BUG "404 PALSU SAAT RENAME" (lanjutan): sama seperti di atas --
-                // ini titik yang PERSIS memicu gambar "404 -- Tidak Ditemukan" yang
-                // kamu lihat pas rename folder. itemId di baris share masih pakai
-                // path LAMA sesaat, sementara folderRows dari gviz mungkin baru
-                // separuh ter-update (race), jadi kelihatan "gak ketemu" padahal
-                // linknya utuh. Konfirmasi dulu ke GAS sebelum vonis dihapus.
                 const liveConfirm = await callGasAPIFetch('resolve_share', { shareId: shareCode, viewerUid: viewerUid, subPath: subPath });
-                if (liveConfirm && liveConfirm.success) return liveConfirm; // ternyata masih ada -- gviz-nya doang yang basi
+                if (liveConfirm && liveConfirm.success) return liveConfirm;
 
-                // GAS juga bilang gak ada -- baru di sini beneran dianggap hilang.
-                // Item tidak ada lagi di data aktif -- cek dulu apakah masih ada
-                // di Sampah (baru ditrash) atau sudah benar-benar hilang (dihapus
-                // permanen), supaya pemiliknya bisa diarahkan dengan tepat.
                 let trashItemRow = null;
                 if (itemType === 'file') {
                     trashItemRow = raw.trashRows.find(r => String(r[0] || '').trim() === itemId && String(r[9] || '').trim() === ownerId);
@@ -7592,7 +6375,6 @@ async function getSharedDataFromSheets(shareCode, viewerUid, subPath = null, for
                 role = (match && match.role === 'edit') ? 'edit' : 'view';
             }
 
-            // Jika item adalah File
             if (itemType === 'file') {
                 return {
                     success: true, authorized: true, itemType: 'file', ownerId, ownerName, privacy, role,
@@ -7600,7 +6382,6 @@ async function getSharedDataFromSheets(shareCode, viewerUid, subPath = null, for
                 };
             }
 
-            // Jika item adalah Folder
             const rootPath = itemId;
             const accessIdx0 = sharedBuildAccessIndex_(raw, ownerId);
             let currentBrowsePath = (subPath !== null && subPath !== undefined && String(subPath).trim() !== '') ? String(subPath).trim() : rootPath;
@@ -7616,7 +6397,7 @@ async function getSharedDataFromSheets(shareCode, viewerUid, subPath = null, for
                 if (String(r[1] || '').trim() === ownerId && r[0]) allFolders.add(String(r[0]).trim());
             });
 
-            raw.sheet1Rows.forEach(r => {
+            raw.fileRows.forEach(r => {
                 const fPath = String(r[4] || '').trim();
                 if (String(r[8] || '').trim() === ownerId && fPath && fPath !== '#*null*#') {
                     allFolders.add(fPath);
@@ -7634,7 +6415,7 @@ async function getSharedDataFromSheets(shareCode, viewerUid, subPath = null, for
                 }
             });
 
-            for (const r of raw.sheet1Rows) {
+            for (const r of raw.fileRows) {
                 let fileFolder = String(r[4] || '').trim();
                 if (fileFolder === '#*null*#') fileFolder = '';
 
@@ -7654,20 +6435,6 @@ async function getSharedDataFromSheets(shareCode, viewerUid, subPath = null, for
                 }
             }
 
-            // FIX BUG "ISI FOLDER HILANG SAAT RENAME": root foldernya sendiri
-            // sudah dipastikan ADA di pengecekan activeItemRow di atas, tapi
-            // daftar ISI-nya (subfolder & file) di sini dibangun dari sheet
-            // DB_01 yang dibaca gviz SECARA TERPISAH dari DB_03/DB_05 (yang
-            // dipakai memastikan root-nya tadi). Kalau snapshot gviz DB_01
-            // kebetulan lebih basi/telat ter-update dibanding DB_03/DB_05
-            // (race antar-sheet, sering kejadian tepat setelah rename folder),
-            // kolom folder di baris-baris file itu masih path LAMA sesaat --
-            // jadi tidak ada satu pun yang cocok dengan currentBrowsePath yang
-            // sudah baru, dan folder kelihatan KOSONG padahal isinya utuh di
-            // server. Sama seperti pengecekan root di atas: kalau isinya
-            // kelihatan kosong, konfirmasi SEKALI ke GAS (live, tanpa cache)
-            // dulu sebelum ditampilkan sebagai folder kosong ke viewer.
-            // Sembunyikan item yang privasi single-nya tidak cocok dengan izin folder utama.
             const subfolderRoles0 = {}, fileRoles0 = {};
             contents.subfolders = contents.subfolders.filter(f => {
                 const a = sharedEffectiveFolderAccess_(accessIdx0, rootPath, rootRole0, f, viewerUid);
@@ -7683,13 +6450,8 @@ async function getSharedDataFromSheets(shareCode, viewerUid, subPath = null, for
             if (contents.subfolders.length === 0 && contents.files.length === 0) {
                 const liveConfirmEmpty = await callGasAPIFetch('resolve_share', { shareId: shareCode, viewerUid: viewerUid, subPath: subPath });
                 if (liveConfirmEmpty && liveConfirmEmpty.success) return liveConfirmEmpty;
-                // GAS juga bilang kosong/gagal -- berarti memang beneran kosong, pakai hasil gviz apa adanya.
             }
 
-            // FITUR "SALIN LINK PER-ITEM" (lihat catatan yang sama di
-            // backend.gs resolve_share): sertakan share milik sendiri tiap
-            // subfolder/file di sini juga, supaya jalur gviz (yang lebih
-            // sering dipakai daripada GAS) konsisten dengan jalur GAS.
             const subfolderShares = {}, fileShares = {};
             (raw.sharesRows || []).forEach(r => {
                 if (String(r[3] || '').trim() !== ownerId) return;
@@ -7720,7 +6482,6 @@ async function getSharedDataFromSheets(shareCode, viewerUid, subPath = null, for
             };
         }
 
-        // Fallback langsung ke GAS jika gviz belum terupdate
         const res = await callGasAPIFetch('resolve_share', { shareId: shareCode, viewerUid: viewerUid, subPath: subPath });
         return res;
     } catch (e) {
@@ -7728,16 +6489,7 @@ async function getSharedDataFromSheets(shareCode, viewerUid, subPath = null, for
     }
 }
 
-
-//Next Preview dan Mundur Preview
-// PENDETEKSI GESER (SWIPE) UNTUK PREVIEW
 let swipeStartX = 0; let swipeStartY = 0; let isPreviewSwiping = false;
-// (Boot listener duplikat yang ada di sini sebelumnya sudah dihapus — app di-boot
-// sekali saja lewat listener DOMContentLoaded di bagian atas file. Sebelumnya app
-// booting 2x setiap kali halaman dibuka: polling dobel, render dobel, request ke
-// server dobel — ini penyebab utama "error acak" & perilaku tidak konsisten.)
-
-
 
 function updatePreviewNavButtons(index, total) {
     const btnPrev = document.getElementById('btn-prev-preview');
@@ -7747,7 +6499,7 @@ function updatePreviewNavButtons(index, total) {
         btnPrev.style.pointerEvents = index > 0 ? 'auto' : 'none';
         btnNext.style.opacity = index < total - 1 ? '1' : '0.2';
         btnNext.style.pointerEvents = index < total - 1 ? 'auto' : 'none';
-        
+
         btnPrev.style.display = total <= 1 ? 'none' : 'flex';
         btnNext.style.display = total <= 1 ? 'none' : 'flex';
     }
@@ -7755,14 +6507,12 @@ function updatePreviewNavButtons(index, total) {
 
 function navigatePreview(direction) {
     if (pendingShareCode) {
-        // Mode Halaman Share
         if (!sharedPreviewQueue || sharedPreviewQueue.length === 0) return;
         let nextIndex = currentSharedPreviewIndex + direction;
         if (nextIndex >= 0 && nextIndex < sharedPreviewQueue.length) {
             loadSharedPreviewItem(nextIndex, pendingShareCode, sharedViewerUid);
         }
     } else {
-        // Mode Halaman Akun Pemilik
         if (!previewQueue || previewQueue.length === 0) return;
         let nextIndex = currentPreviewIndex + direction;
         if (nextIndex >= 0 && nextIndex < previewQueue.length) {
@@ -7771,7 +6521,6 @@ function navigatePreview(direction) {
     }
 }
 
-// Aksi Langsung dari Kotak Preview
 function previewActionDownload(id) {
     selectedFileForAction = stateArray.active.find(f => f.id === id);
     if(selectedFileForAction) downloadSelectedFile();
@@ -7796,49 +6545,37 @@ function previewActionSharedDownload(id) {
     }
 }
 
-
-
 if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js'); });
 }
 
-// ==========================================
-// PATCH: SECURITY LAYER (anti klik-kanan, anti-inspect, anti-drag gambar)
+// SECURITY LAYER (anti klik-kanan, anti-inspect, anti-drag gambar)
 // Catatan penting: ini semua bersifat "deterrent" (mempersulit orang awam),
 // BUKAN proteksi mutlak. Siapapun yang cukup paham teknis tetap bisa
 // mem-bypass ini (matikan JS, lihat Network tab, dsb). Tidak ada satupun
 // blok ini yang mengubah logic/fungsi aplikasi yang sudah ada di atas.
-// ==========================================
 (function () {
-    // 1) Blokir klik kanan (kecuali di input/textarea supaya user tetap
-    //    bisa klik kanan untuk paste password/username)
     document.addEventListener('contextmenu', function (e) {
         const tag = e.target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA') return;
         e.preventDefault();
     });
 
-    // 2) Cegah gambar/preview di-drag keluar (salah satu cara orang
-    //    "seret" gambar ke folder untuk download tanpa klik kanan)
     document.addEventListener('dragstart', function (e) {
         if (e.target.tagName === 'IMG') e.preventDefault();
     });
 
-    // 3) Blokir shortcut keyboard umum untuk buka DevTools / view-source
     document.addEventListener('keydown', function (e) {
         const key = (e.key || '').toUpperCase();
         const blockCombo =
             key === 'F12' ||
             (e.ctrlKey && e.shiftKey && (key === 'I' || key === 'J' || key === 'C')) ||
-            (e.metaKey && e.altKey && (key === 'I' || key === 'J' || key === 'C')) || // Mac
+            (e.metaKey && e.altKey && (key === 'I' || key === 'J' || key === 'C')) ||
             (e.ctrlKey && key === 'U') ||
             (e.metaKey && key === 'U');
         if (blockCombo) e.preventDefault();
     });
 
-    // 4) Deteksi heuristik saat DevTools kemungkinan terbuka (berdasarkan
-    //    selisih ukuran window luar/dalam). Ini TIDAK 100% akurat, jadi
-    //    hanya dipakai untuk menampilkan peringatan, bukan menutup app.
     const warningEl = document.getElementById('devtools-warning');
     let devtoolsWasOpen = false;
     let strikes = 0;
@@ -7853,14 +6590,12 @@ if ('serviceWorker' in navigator) {
     }
     function checkDevtools() {
         if (!warningEl || isTouchDevice) return;
-        // Lagi mengetik / layar dizoom -> ukuran jendela tidak bisa dipercaya.
         const vv = window.visualViewport;
         if (isTyping() || (vv && Math.abs(vv.scale - 1) > 0.01) || document.hidden) { strikes = 0; return; }
         const threshold = 200;
         const widthDiff = window.outerWidth - window.innerWidth;
         const heightDiff = window.outerHeight - window.innerHeight;
         const looksOpen = widthDiff > threshold || heightDiff > threshold;
-        // Harus terdeteksi 3x berturut-turut (3 detik) baru dianggap terbuka.
         strikes = looksOpen ? Math.min(strikes + 1, 3) : 0;
         const isOpen = looksOpen ? strikes >= 3 : false;
         if (isOpen !== devtoolsWasOpen) {
