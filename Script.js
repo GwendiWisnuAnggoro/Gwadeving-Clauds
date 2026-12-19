@@ -610,6 +610,20 @@ function saveAccountsToStorage() { localStorage.setItem('telecloud_accounts', JS
 function setActiveAccount(acc) { if (!acc) return; currentUser = acc.user; currentOwnerId = acc.ownerId; activeAccountOwnerId = acc.ownerId; localStorage.setItem('telecloud_active_owner', acc.ownerId); }
 function getActiveStoredAccount() { return accountsList.find(a => a.ownerId === activeAccountOwnerId) || accountsList[0] || null; }
 
+function pilihAkunKembar_(cands) {
+    return new Promise(resolve => {
+        const ov = document.createElement('div');
+        ov.style.cssText = 'position:fixed; inset:0; z-index:100000; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; padding:16px;';
+        const rows = cands.map(c => `<button data-id="${escapeHtml(c.ownerId)}" style="width:100%; text-align:left; padding:12px 14px; margin-top:8px; border:1px solid var(--border-color); border-radius:12px; background:var(--surface-subtle, transparent); color:var(--text-primary); cursor:pointer; font-size:13.5px;"><b style="font-family:ui-monospace,Menlo,Consolas,monospace;">ID: ${escapeHtml(c.ownerId)}</b><div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">Dibuat ${escapeHtml(String(c.created || '').slice(0, 10) || '-')}</div></button>`).join('');
+        ov.innerHTML = `<div style="width:100%; max-width:380px; max-height:80vh; overflow:auto; background:var(--bg-main, #fff); border-radius:18px; padding:18px; box-shadow:0 10px 40px rgba(0,0,0,.25);"><div style="font-weight:800; font-size:16px; color:var(--text-primary);">Pilih akun</div><div style="font-size:13px; color:var(--text-muted); margin-top:4px;">Ada beberapa akun dengan username dan sandi yang sama. Pilih berdasarkan ID akun Anda.</div>${rows}<button data-cancel="1" style="width:100%; margin-top:12px; padding:11px; border:none; border-radius:12px; background:transparent; color:var(--text-muted); font-weight:700; cursor:pointer;">Batal</button></div>`;
+        ov.addEventListener('click', e => {
+            const b = e.target.closest('button');
+            if (b) { ov.remove(); resolve(b.getAttribute('data-cancel') ? null : b.getAttribute('data-id')); }
+            else if (e.target === ov) { ov.remove(); resolve(null); }
+        });
+        document.body.appendChild(ov);
+    });
+}
 async function login(afterLoginCallback) {
     const u = rapikanNama_(document.getElementById('username').value);
     const p = document.getElementById('password').value.trim();
@@ -622,9 +636,14 @@ async function login(afterLoginCallback) {
 
     try {
         const encPass = encryptPassword(p);
-        const res = await callGasAPI('login', { username: u, password: encPass });
+        let res = await callGasAPI('login', { username: u, password: encPass });
+        if (res && res.needId && Array.isArray(res.candidates)) {
+            const pick = await pilihAkunKembar_(res.candidates);
+            if (!pick) return;
+            res = await callGasAPI('login', { username: u, password: encPass, ownerId: pick });
+        }
         if (res && res.success) {
-            const existingIndex = accountsList.findIndex(acc => acc.user === u || acc.ownerId === res.ownerId);
+            const existingIndex = accountsList.findIndex(acc => acc.ownerId === res.ownerId);
             const accountRecord = { user: u, pass: encPass, ownerId: res.ownerId };
             if (existingIndex >= 0) accountsList[existingIndex] = accountRecord; else accountsList.push(accountRecord);
             setActiveAccount(accountRecord);
@@ -716,18 +735,18 @@ function openProfileModal() {
     const container = document.getElementById('account-list-container');
     container.innerHTML = '';
     accountsList.forEach(acc => {
-        const isActive = acc.user === currentUser;
+        const isActive = acc.ownerId === currentOwnerId;
         const item = document.createElement('div');
         item.className = `account-item ${isActive ? 'active-acc' : ''}`;
         item.innerHTML = `
-            <div style="display:flex; align-items:center; gap:12px; flex:1; min-width:0;" onclick="switchAccountByName('${jsStr(acc.user)}')">
+            <div style="display:flex; align-items:center; gap:12px; flex:1; min-width:0;" onclick="switchAccountByName('${jsStr(acc.ownerId)}')">
                 <span class="material-symbols-rounded" style="color: ${isActive ? 'var(--primary)' : 'var(--text-muted)'};">account_circle</span>
                 <div style="min-width:0; flex:1;">
                     <div class="nm-scroll" title="${escapeHtml(acc.user)}" style="font-size:14px; font-weight:700; color:var(--text-primary);">${escapeHtml(acc.user)}</div>
                     <div class="account-uid-tag">ID: ${escapeHtml(acc.ownerId)}</div>
                 </div>
             </div>
-            <button class="icon-btn" onclick="openEditAccountModal('${jsStr(acc.user)}', event)" title="Opsi Akun"><span class="material-symbols-rounded" style="font-size:22px;">more_vert</span></button>
+            <button class="icon-btn" onclick="openEditAccountModal('${jsStr(acc.ownerId)}', event)" title="Opsi Akun"><span class="material-symbols-rounded" style="font-size:22px;">more_vert</span></button>
         `;
         container.appendChild(item);
     });
@@ -735,9 +754,9 @@ function openProfileModal() {
 }
 function closeProfileModal() { document.getElementById('profile-modal').style.display = 'none'; }
 
-function openEditAccountModal(username, event) {
+function openEditAccountModal(ownerId, event) {
     if (event) event.stopPropagation();
-    editingTargetAccount = accountsList.find(a => a.user === username);
+    editingTargetAccount = accountsList.find(a => a.ownerId === ownerId);
     if (!editingTargetAccount) return;
     document.getElementById('update-username').value = editingTargetAccount.user;
     document.getElementById('update-password').value = decryptPassword(editingTargetAccount.pass);
@@ -745,7 +764,7 @@ function openEditAccountModal(username, event) {
 }
 function closeEditAccountModal() { document.getElementById('edit-account-modal').style.display = 'none'; editingTargetAccount = null; }
 
-function switchAccountByName(username) { const acc = accountsList.find(a => a.user === username); if (acc) switchAccount(acc); }
+function switchAccountByName(ownerId) { const acc = accountsList.find(a => a.ownerId === ownerId); if (acc) switchAccount(acc); }
 
 async function switchAccount(acc) {
     if (!acc || !acc.ownerId) return;
@@ -790,9 +809,9 @@ async function updateCredentials() {
     const res = await callGasAPI('update_credentials', { oldOwnerId: editingTargetAccount.ownerId, newUsername: newUsername, newPassword: encPass });
     hideLoadingOverlay();
     if (res && res.success) {
-        const idx = accountsList.findIndex(a => a.user === editingTargetAccount.user);
+        const idx = accountsList.findIndex(a => a.ownerId === editingTargetAccount.ownerId);
         if (idx !== -1) { accountsList[idx].user = newUsername; accountsList[idx].pass = encPass; }
-        if (currentUser === editingTargetAccount.user) currentUser = newUsername;
+        if (currentOwnerId === editingTargetAccount.ownerId) currentUser = newUsername;
         saveAccountsToStorage();
         showToast("Kredensial berhasil diperbarui!", false);
         closeEditAccountModal();
@@ -1082,7 +1101,7 @@ function sesiUlang_(uid) {
         try {
             const acc = (typeof accountsList !== 'undefined' ? accountsList : []).find(a => a.ownerId === uid);
             if (!acc || !acc.user || !acc.pass) return false;
-            const r = await callGasAPIInner_('login', { username: acc.user, password: acc.pass });
+            const r = await callGasAPIInner_('login', { username: acc.user, password: acc.pass, ownerId: acc.ownerId });
             return !!(r && r.success && token_[uid]);
         } catch (e) { return false; }
         finally { setTimeout(() => { sesiUlangProses_ = null; }, 1500); }
@@ -1278,7 +1297,7 @@ function buildSharedWithMeFromRaw(raw, uid) {
         const itemId = row[1], ownerId = String(row[3]);
         const itemName = resolveItemNameClient(raw.fileRows, raw.folderRows, itemId, 'folder', ownerId);
         if (itemName === null) continue;
-        results.push({ shareId: row[0], itemType: 'folder', itemName: itemName, ownerName: row[4] });
+        results.push({ shareId: row[0], itemType: 'folder', itemName: itemName, ownerName: row[4], ownerId: ownerId });
     }
     return results;
 }
@@ -4428,7 +4447,7 @@ function renderSharedWithMeMain(filterText = '') {
             <div class="folder-icon-box"><span class="material-symbols-rounded">${item.itemType === 'folder' ? 'folder_shared' : 'description'}</span></div>
             <div class="folder-info">
                 <span class="folder-name" title="${escapeHtml(item.itemName)}">${escapeHtml(item.itemName)}</span>
-                <span class="folder-meta">Dibagikan oleh ${escapeHtml(item.ownerName)}</span>
+                <span class="folder-meta" style="overflow:visible;">Dibagikan oleh ${ownerPillHTML_(item.ownerName, item.ownerId)}</span>
             </div>
         `;
         return card;
@@ -4442,7 +4461,7 @@ async function authenticateToOwnerAccount(ownerAccount) {
         const verify = await callGasAPI('verify_account', { ownerId: ownerAccount.ownerId });
         if (!verify || (!verify.success && !verify.networkError)) return false;
     } catch (e) { return false; }
-    accountsList = accountsList.filter(a => a.user !== ownerAccount.user);
+    accountsList = accountsList.filter(a => a.ownerId !== ownerAccount.ownerId);
     accountsList.unshift(ownerAccount);
     setActiveAccount(ownerAccount);
     saveAccountsToStorage();
@@ -5027,15 +5046,86 @@ function closeShareLoginPrompt(silent) {
 }
 function openLoginFromSharePrompt() { showLoginView(true); }
 
+// ===== Pill "Dibagikan oleh" + popup detail pemilik (hover / tekan lama) =====
+let _suppressClickUntil_ = 0;
+(function initOwnerPill_() {
+    const st = document.createElement('style');
+    st.textContent = `
+        .owner-pill { display:inline-flex; align-items:center; gap:6px; padding:3px 4px 3px 10px; border-radius:999px; background:var(--primary); color:#fff; font-weight:700; font-size:12.5px; max-width:56vw; cursor:pointer; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; vertical-align:middle; }
+        .owner-pill-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .owner-pill-av { width:22px; height:22px; display:inline-flex; align-items:center; justify-content:center; color:#fff; flex-shrink:0; }
+        .owner-pill-av .material-symbols-rounded { font-size:22px; }
+        #owner-pop { position:fixed; z-index:99999; display:flex; align-items:center; gap:12px; max-width:min(300px, calc(100vw - 16px)); padding:12px 14px; background:var(--bg-main, #fff); border:1px solid var(--border-color); border-radius:14px; box-shadow:var(--shadow-card, 0 6px 24px rgba(0,0,0,.18)); pointer-events:none; }
+        #owner-pop .op-av { width:44px; height:44px; color:var(--primary); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+        #owner-pop .op-av .material-symbols-rounded { font-size:44px; }
+        #owner-pop .op-name { font-weight:800; font-size:14px; color:var(--text-primary); overflow-wrap:anywhere; }
+        #owner-pop .op-lbl { font-size:11px; color:var(--text-muted); margin-top:4px; }
+        #owner-pop .op-id { font-size:12.5px; font-weight:700; color:var(--text-primary); overflow-wrap:anywhere; font-family:ui-monospace, Menlo, Consolas, monospace; }
+    `;
+    document.head.appendChild(st);
+    let timer = null;
+    const hide = () => { const p = document.getElementById('owner-pop'); if (p) p.remove(); };
+    const show = (pill) => {
+        hide();
+        const name = pill.getAttribute('data-owner-name') || 'Pengguna';
+        const id = pill.getAttribute('data-owner-id') || '';
+        const pop = document.createElement('div'); pop.id = 'owner-pop';
+        pop.innerHTML = `<div class="op-av"><span class="material-symbols-rounded">account_circle</span></div><div style="min-width:0;"><div class="op-name">${escapeHtml(name)}</div><div class="op-lbl">ID pemilik</div><div class="op-id">${escapeHtml(id || 'Tidak tersedia')}</div></div>`;
+        document.body.appendChild(pop);
+        const pr = pill.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+        let left = pr.left - w - 10, top;
+        if (left < 8) { left = Math.max(8, Math.min(pr.left, window.innerWidth - w - 8)); top = pr.bottom + 8; if (top + h > window.innerHeight - 8) top = Math.max(8, pr.top - h - 8); }
+        else top = Math.max(8, Math.min(pr.top + pr.height / 2 - h / 2, window.innerHeight - h - 8));
+        pop.style.left = left + 'px'; pop.style.top = top + 'px';
+    };
+    const pillOf = (e) => e.target && e.target.closest ? e.target.closest('.owner-pill') : null;
+    document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse') return; const p = pillOf(e); if (p) show(p); });
+    document.addEventListener('pointerout', e => { if (e.pointerType !== 'mouse') return; if (pillOf(e)) hide(); });
+    document.addEventListener('pointerdown', e => {
+        const p = pillOf(e);
+        if (!p) { hide(); return; }
+        if (e.pointerType === 'mouse') return;
+        clearTimeout(timer);
+        timer = setTimeout(() => { show(p); _suppressClickUntil_ = Date.now() + 800; }, 450);
+    }, true);
+    ['pointerup', 'pointercancel', 'pointermove'].forEach(ev => document.addEventListener(ev, e => { if (e.pointerType !== 'mouse') clearTimeout(timer); }, true));
+    document.addEventListener('contextmenu', e => { if (pillOf(e)) e.preventDefault(); });
+    document.addEventListener('click', e => { if (Date.now() < _suppressClickUntil_ && pillOf(e)) { e.stopPropagation(); e.preventDefault(); } }, true);
+    window.addEventListener('scroll', hide, true);
+})();
+function ownerPillHTML_(name, id) {
+    const n = String(name || 'Pengguna');
+    return `<span class="owner-pill" data-owner-name="${escapeHtml(n)}" data-owner-id="${escapeHtml(id || '')}"><span class="owner-pill-name">${escapeHtml(n)}</span><span class="owner-pill-av"><span class="material-symbols-rounded">account_circle</span></span></span>`;
+}
+
+let sharedSearchQ_ = '';
+let sharedStandalone_ = false;
+function filterSharedCards_(q) {
+    sharedSearchQ_ = q || '';
+    const k = sharedSearchQ_.trim().toLowerCase();
+    let vf = 0, vi = 0;
+    document.querySelectorAll('#shared-folder-grid .folder-card').forEach(c => {
+        const t = ((c.querySelector('.folder-name') || {}).textContent || '').toLowerCase();
+        const ok = !k || t.includes(k); c.style.display = ok ? '' : 'none'; if (ok) vf++;
+    });
+    document.querySelectorAll('#shared-file-grid .file-card').forEach(c => {
+        const t = ((c.querySelector('.file-title-text') || {}).textContent || '').toLowerCase();
+        const ok = !k || t.includes(k); c.style.display = ok ? '' : 'none'; if (ok) vi++;
+    });
+    const fl = document.getElementById('shared-folder-label'); if (fl) fl.style.display = vf ? '' : 'none';
+    const il = document.getElementById('shared-file-label'); if (il) il.style.display = vi ? '' : 'none';
+    const em = document.getElementById('shared-search-empty'); if (em) em.style.display = (k && !vf && !vi) ? 'block' : 'none';
+}
+
 function renderSharedBreadcrumb(res, subPath) {
     const el = document.getElementById('shared-breadcrumb');
     if (res.itemType === 'file' && !res.item.folder) {
         el.style.display = 'flex';
-        el.innerHTML = `<span>${escapeHtml(res.ownerName || 'Beranda')}</span><span>&gt;</span><span>membagikan file</span>`;
+        el.innerHTML = `<span style="display:inline-flex; align-items:center; gap:6px;">Dibagikan oleh ${ownerPillHTML_(res.ownerName || 'Pengguna', res.ownerId)}</span>`;
         return;
     }
     el.style.display = 'flex';
-    let html = `<span class="shared-owner-label" title="Dibagikan oleh ${escapeHtml(res.ownerName || 'Pengguna')}" style="cursor:default;color:var(--text-muted)">Dibagikan oleh ${escapeHtml(res.ownerName || 'Pengguna')}</span>`;
+    let html = `<span class="shared-owner-label" style="cursor:default;color:var(--text-muted);display:inline-flex;align-items:center;gap:6px;">Dibagikan oleh ${ownerPillHTML_(res.ownerName || 'Pengguna', res.ownerId)}</span>`;
     const curParts = (subPath || '').split('/').filter(Boolean);
     const rootPartsCount = Math.max(curParts.length - sharedPathSegments.length, 0);
     if (curParts.length) html += `<span class="crumb-dd" onclick="toggleSharedTree_(event)"><span class="material-symbols-rounded" style="font-size:18px;">folder_open</span><span>Di dalam: <b>${escapeHtml(curParts[curParts.length - 1])}</b></span><span class="material-symbols-rounded" style="font-size:20px;">expand_more</span></span>`;
@@ -5043,11 +5133,13 @@ function renderSharedBreadcrumb(res, subPath) {
 }
 
 function enterSharedSubfolder(segmentName) {
+    sharedSearchQ_ = '';
     sharedNavEpoch++;
     sharedPathSegments.push(segmentName);
     navigateSharedTo();
 }
 function jumpSharedBreadcrumb(depthIndex) {
+    sharedSearchQ_ = '';
     sharedNavEpoch++;
     sharedPathSegments = depthIndex < 0 ? [] : sharedPathSegments.slice(0, depthIndex + 1);
     navigateSharedTo();
@@ -5095,6 +5187,11 @@ async function renderSharedFileBody(res, shareId, viewerUid) {
     hideSharedUploadFab();
     sharedFileShareRole = res.role === 'edit' ? 'edit' : 'view';
     const item = res.item;
+    {
+        const pseudo = { _standalone: true, role: res.role, ownerId: res.ownerId, ownerName: res.ownerName, itemType: undefined,
+            item: { name: 'Berkas yang dibagikan', contents: { subfolders: [], files: [item] }, fileShares: {}, subfolderShares: {}, fileRoles: {}, subfolderRoles: {} } };
+        return renderSharedFolderBody(pseudo, shareId, viewerUid, '');
+    }
     let displayName = item.name + (item.format ? '.' + item.format : '');
     renderSharedBreadcrumb(res, '');
     const body = document.getElementById('shared-body');
@@ -5368,15 +5465,21 @@ async function renderSharedFolderBody(res, shareId, viewerUid, subPath) {
     sharedContentsCache.fileRoles = res.item.fileRoles || {};
     sharedSelectedIds.clear(); sharedSelectedFolderPaths.clear(); sharedIsSelecting = false;
     updateSharedUploadFab(res.role, shareId, viewerUid);
+    sharedStandalone_ = !!res._standalone;
+    if (sharedStandalone_) { const fb = document.getElementById('shared-upload-fab'); if (fb) fb.style.display = 'none'; }
     renderSharedBreadcrumb(Object.assign({ ownerId: pendingShareResolved ? pendingShareResolved.ownerId : res.ownerId, ownerName: pendingShareResolved ? pendingShareResolved.ownerName : res.ownerName }, res), subPath);
 
     const body = document.getElementById('shared-body');
     body.innerHTML = `
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; gap:12px; flex-wrap:wrap;">
-            <h2 class="nm-scroll" title="${escapeHtml(res.item.name)}" style="font-size:20px; font-weight:800; flex:1 1 180px;">${escapeHtml(res.item.name)}</h2>
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; gap:12px; flex-wrap:wrap;">
+            <h2 class="nm-scroll" title="${escapeHtml(res.item.name)}" style="font-size:22px; font-weight:800; flex:1 1 180px;">${escapeHtml(res.item.name)}</h2>
             <label id="shared-select-all-container" style="display:none; align-items:center; gap:6px; font-size:12.5px; font-weight:600; cursor:pointer; color:var(--primary);">
                 <input type="checkbox" id="shared-select-all-cb" onchange="toggleSelectAllShared(this)" style="width:16px; height:16px; accent-color:var(--primary);">Pilih Semua
             </label>
+        </div>
+        <div style="position:relative; margin-bottom:18px; ${sharedStandalone_ ? 'display:none;' : ''}">
+            <span class="material-symbols-rounded" style="position:absolute; left:13px; top:50%; transform:translateY(-50%); font-size:21px; color:var(--text-muted); pointer-events:none;">search</span>
+            <input id="shared-search" type="search" placeholder="Cari di folder ini..." value="${escapeHtml(sharedSearchQ_)}" oninput="filterSharedCards_(this.value)" autocomplete="off" style="width:100%; box-sizing:border-box; padding:12px 14px 12px 44px; border:1px solid var(--border-color); border-radius:14px; background:var(--surface-subtle, transparent); color:var(--text-primary); font-size:14px; outline:none;">
         </div>
         <div class="selection-toolbar" id="shared-selection-toolbar">
             <div style="display:flex; align-items:center; gap: 8px;">
@@ -5385,8 +5488,12 @@ async function renderSharedFolderBody(res, shareId, viewerUid, subPath) {
             </div>
             <button class="icon-btn" onclick="downloadSharedSelectedBulk()" title="Download Terpilih"><span class="material-symbols-rounded">download</span></button>
         </div>
+        <div id="shared-folder-label" style="font-size:13px; font-weight:800; color:var(--text-muted); margin:0 0 10px;">Folder</div>
         <div class="folder-grid" id="shared-folder-grid" style="margin-bottom:24px;"></div>
-        <div class="file-grid" id="shared-file-grid"></div>`;
+        <div id="shared-file-label" style="font-size:13px; font-weight:800; color:var(--text-muted); margin:0 0 10px;">Berkas</div>
+        <div class="file-grid" id="shared-file-grid"></div>
+        <div id="shared-search-empty" style="display:none; text-align:center; padding:50px 20px; color:var(--text-muted); font-size:14px;">Tidak ditemukan.</div>`;
+    setTimeout(() => filterSharedCards_(sharedSearchQ_), 0);
 
     const folderGrid = document.getElementById('shared-folder-grid');
     const fileGrid = document.getElementById('shared-file-grid');
@@ -5515,6 +5622,7 @@ function openSharedFileMenu(e, fileId) {
         <div class="action-menu-item" onclick="sharedRenameFileFromMenu()"><span class="material-symbols-rounded">edit</span> Ganti Nama</div>
         <div class="action-menu-item danger" onclick="sharedDeleteFileFromMenu()"><span class="material-symbols-rounded">delete</span> Buang ke Sampah</div>`;
     }
+    if (sharedStandalone_ && editItemsHTML) editItemsHTML = `<hr style="border: 0; border-top: 1px solid var(--border-color); margin: 6px 0;"><div class="action-menu-item" onclick="sharedRenameFileFromMenu()"><span class="material-symbols-rounded">edit</span> Ganti Nama</div>`;
     const shareInfo = (sharedContentsCache.fileShares || {})[fileId];
     let copyLinkHTML = '';
     if (shareInfo && shareInfo.privacy) {
@@ -5541,6 +5649,7 @@ async function sharedRenameFileFromMenu() {
     closeFileOptions();
     if (!sharedMenuTargetFile) return;
     const item = sharedMenuTargetFile;
+    if (sharedStandalone_) return sharedRenameStandaloneFile(item.id, item.name, pendingShareCode, sharedViewerUid);
     const newName = await askRename_('file', item.name, item.format ? '.' + item.format : '');
     if (newName === null) return;
     const trimmed = newName.trim();
@@ -6637,7 +6746,7 @@ function exitSharedView() {
     document.getElementById('share-login-prompt').style.display = 'none';
     sharedLoginPromptDismissed = false;
     const ownerIdToRestore = preShareOwnerId;
-    pendingShareCode = null; pendingShareResolved = null; sharedRootItem = null; sharedCurrentPath = '';
+    pendingShareCode = null; pendingShareResolved = null; sharedRootItem = null; sharedCurrentPath = ''; sharedSearchQ_ = '';
     sharedViewerUid = ''; preShareOwnerId = ''; preShareUser = '';
     window.history.replaceState({}, document.title, location.origin + location.pathname);
 
