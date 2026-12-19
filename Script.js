@@ -201,8 +201,6 @@ const AKUN_GAS = [
     { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
     { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
 ];
-
-
 const STORE_URL = String("https://gwadeving-store.gwendikawaitta.workers.dev").trim().replace(/\/+$/, ""); // isi URL Worker DI DALAM tanda kutip "", contoh https://gwadeving-store.xxx.workers.dev (garis miring di akhir otomatis dibuang)
 console.info('[Gwadeving] build v28 | STORE_URL =', STORE_URL);
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
@@ -289,6 +287,7 @@ let pendingShareCode = null;
 let sharedDeepParams_ = { d: '', p: '', f: '' };
 let pendingShareResolved = null;
 let sharedViewerUid = '';
+let sharedRelogTried_ = false;
 let sharedIsOwnerView = false;
 let sharedFileShareRole = 'view';
 let sharedRootItem = null;
@@ -758,6 +757,81 @@ async function resetPassword() {
 }
 
 // ===== Profil: menu akun, foto, pengaturan =====
+// ===== Foto profil pengguna lain (dimuat belakangan lewat get_avatars) =====
+const avatarCache_ = (() => { try { return JSON.parse(localStorage.getItem('gc_avatars') || '{}'); } catch (e) { return {}; } })();
+let avatarTimer_ = null, avatarBusy_ = false;
+function avatarFor_(uid) {
+    const own = accountsList.find(a => a.ownerId === uid);
+    if (own) return own.avatar || '';
+    const c = avatarCache_[uid];
+    return c ? c.a : undefined;
+}
+async function hydrateAvatars_() {
+    if (avatarBusy_) return;
+    avatarBusy_ = true;
+    try {
+        const apply = () => document.querySelectorAll('[data-av-uid]').forEach(el => {
+            const uid = el.getAttribute('data-av-uid'); if (!uid) return;
+            const a = avatarFor_(uid) || '';
+            const key = a ? 'i' + a.length : 'd';
+            if (el.dataset.avKey === key) return;
+            if (el.dataset.avDef === undefined) el.dataset.avDef = el.innerHTML;
+            el.dataset.avKey = key;
+            el.innerHTML = a ? `<img src="${a}" alt="">` : el.dataset.avDef;
+        });
+        apply();
+        const need = new Set();
+        document.querySelectorAll('[data-av-uid]').forEach(el => {
+            const uid = el.getAttribute('data-av-uid'); if (!uid || accountsList.some(x => x.ownerId === uid)) return;
+            const c = avatarCache_[uid];
+            if (!c || Date.now() - c.t > 600000) need.add(uid);
+        });
+        if (need.size) {
+            const uids = Array.from(need).slice(0, 20);
+            const res = await callGasAPI('get_avatars', { uids });
+            const ok = res && res.success !== false && res.avatars;
+            uids.forEach(u => { avatarCache_[u] = { a: ok ? (res.avatars[u] || '') : '', t: ok ? Date.now() : Date.now() - 540000 }; });
+            try { localStorage.setItem('gc_avatars', JSON.stringify(avatarCache_)); } catch (e) {}
+            apply();
+        }
+    } catch (e) {} finally { avatarBusy_ = false; }
+}
+async function avatarTick_(force) {
+    if (avatarBusy_ || document.hidden) return;
+    const ids = new Set(accountsList.map(a => a.ownerId));
+    document.querySelectorAll('[data-av-uid]').forEach(el => { const u = el.getAttribute('data-av-uid'); if (u) ids.add(u); });
+    if (!ids.size) return;
+    avatarBusy_ = true;
+    try {
+        const uids = Array.from(ids).slice(0, 20);
+        const res = await callGasAPI('get_avatars', { uids });
+        if (res && res.success !== false && res.avatars) {
+            let ownChanged = false;
+            uids.forEach(u => {
+                const a = res.avatars[u] || '';
+                const own = accountsList.find(x => x.ownerId === u);
+                if (own) { if ((own.avatar || '') !== a) { own.avatar = a; ownChanged = true; } }
+                else avatarCache_[u] = { a, t: Date.now() };
+            });
+            try { localStorage.setItem('gc_avatars', JSON.stringify(avatarCache_)); } catch (e) {}
+            if (ownChanged) saveAccountsToStorage();
+            applyHeaderAvatar_();
+            document.querySelectorAll('[data-av-uid]').forEach(el => { el.dataset.avKey = ''; });
+        }
+    } catch (e) {} finally { avatarBusy_ = false; }
+    hydrateAvatars_();
+}
+let _avLive_ = null;
+function avatarSoon_() { clearTimeout(_avLive_); _avLive_ = setTimeout(avatarTick_, 2500); }
+setInterval(avatarTick_, 45000);
+window.addEventListener('focus', avatarSoon_);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) avatarSoon_(); });
+(function watchAvatars_() {
+    const st = document.createElement('style');
+    st.textContent = `[data-av-uid] > img { width:100%; height:100%; border-radius:50%; object-fit:cover; display:block; } .user-avatar[data-av-uid] { overflow:hidden; }`;
+    document.head.appendChild(st);
+    new MutationObserver(() => { clearTimeout(avatarTimer_); avatarTimer_ = setTimeout(hydrateAvatars_, 150); }).observe(document.documentElement, { childList: true, subtree: true });
+})();
 // ===== Tampilan ID: bisa digeser kiri-kanan + tombol salin =====
 (function injectIdStyles_() {
     const st = document.createElement('style');
@@ -786,7 +860,8 @@ async function resetPassword() {
 })();
 function idRowHTML_(id, label) {
     const v = String(id == null ? '' : id);
-    return `<div class="id-row"><span class="id-scroll" title="${escapeHtml(v)}">${label === false ? '' : 'ID: '}${escapeHtml(v)}</span><button class="id-copy" title="Salin ID" onclick="copyIdText_(event, this)" data-id="${escapeHtml(v)}"><span class="material-symbols-rounded" style="font-size:16px;">content_copy</span></button></div>`;
+    const mine = accountsList.some(a => a.ownerId === v); // tombol salin hanya untuk ID akun sendiri
+    return `<div class="id-row"><span class="id-scroll" title="${escapeHtml(v)}">${label === false ? '' : 'ID: '}${escapeHtml(v)}</span>${mine ? `<button class="id-copy" title="Salin ID" onclick="copyIdText_(event, this)" data-id="${escapeHtml(v)}"><span class="material-symbols-rounded" style="font-size:16px;">content_copy</span></button>` : ''}</div>`;
 }
 function copyIdText_(e, btn) {
     if (e) { e.stopPropagation(); e.preventDefault(); }
@@ -891,7 +966,7 @@ function openProfileSettings_() {
                     <button style="border:1px solid var(--border-color); background:transparent; color:var(--text-primary); font-weight:700; cursor:pointer; padding:8px 14px; border-radius:10px;" onclick="document.getElementById('ps-file').click()">Unggah Foto</button>
                     <button id="ps-remove" style="border:1px solid var(--border-color); background:transparent; color:var(--text-primary); font-weight:700; cursor:pointer; padding:8px 14px; border-radius:10px; ${_psAvatar_ ? '' : 'display:none;'}" onclick="removeProfilePhoto_()">Hapus Foto</button>
                 </div>
-                <input id="ps-file" type="file" accept="image/*,.heic,.heif,.tif,.tiff,.avif,.bmp,.cr2,.nef,.arw,.dng,.raw,.rw2,.orf,.pef,.srw" style="display:none;" onchange="pickProfilePhoto_(this)">
+                <input id="ps-file" type="file" accept="image/*" style="display:none;" onchange="pickProfilePhoto_(this)">
             </div>
             <label>Nama pengguna</label>
             <input id="ps-name" type="text" maxlength="60" value="${escapeHtml(cur.user)}">
@@ -1022,7 +1097,8 @@ async function saveProfileSettings_() {
     hideLoadingOverlay();
     saveAccountsToStorage();
     if (currentOwnerId === acc.ownerId) currentUser = acc.user;
-    applyHeaderAvatar_(); renderUI();
+    try { delete avatarCache_[acc.ownerId]; localStorage.setItem('gc_avatars', JSON.stringify(avatarCache_)); } catch (e) {}
+    applyHeaderAvatar_(); renderUI(); hydrateAvatars_();
     if (ok) { closeProfileSettings_(); showToast("Profil berhasil disimpan!", false); } else showToast(msg, true);
 }
 
@@ -1342,7 +1418,7 @@ function sambungLive_() {
     if (ws_) { ws_.onclose = null; ws_.close(); }
     ws_ = new WebSocket(STORE_URL.replace(/\/$/, '').replace(/^http/, 'ws') + '/live?' + akun_.map(o => 'o=' + encodeURIComponent(o)).join('&'));
     ws_.onopen = () => { liveOk_ = true; pong_ = Date.now(); jedaSambung_ = 2000; versiLive_++; };
-    ws_.onmessage = e => { pong_ = Date.now(); if (e.data !== 'pong') versiLive_++; };
+    ws_.onmessage = e => { pong_ = Date.now(); if (e.data !== 'pong') { versiLive_++; try { avatarSoon_(); } catch (x) {} } };
     ws_.onclose = () => {
         liveOk_ = false;
         setTimeout(sambungLive_, jedaSambung_ + Math.random() * 1000);
@@ -4490,7 +4566,7 @@ function renderAllowedUsersList() {
         const row = document.createElement('div'); row.className = 'allowed-user-row';
         row.innerHTML = `
             <div class="allowed-user-info">
-                <div class="user-avatar"><span class="material-symbols-rounded" style="font-size:18px;">person</span></div>
+                <div class="user-avatar" data-av-uid="${escapeHtml(u.uid)}"><span class="material-symbols-rounded" style="font-size:18px;">person</span></div>
                 <div class="text-wrap">
                     <span class="usr-name" title="${escapeHtml(u.username)}">${escapeHtml(u.username)}</span>
                     <span class="usr-id" style="display:block; min-width:0;">${idRowHTML_(u.uid)}</span>
@@ -4526,7 +4602,7 @@ function onShareUserSearchInput() {
 
                 const item = document.createElement('div'); item.className = 'user-search-item';
                 item.innerHTML = `
-                    <div class="user-avatar"><span class="material-symbols-rounded" style="font-size:20px;">person</span></div>
+                    <div class="user-avatar" data-av-uid="${escapeHtml(u.uid)}"><span class="material-symbols-rounded" style="font-size:20px;">person</span></div>
                     <div class="user-details">
                         <span class="usr-name" title="${escapeHtml(u.username)}">${escapeHtml(u.username)}</span>
                         <span class="usr-id">ID: ${escapeHtml(u.uid)}</span>
@@ -5368,7 +5444,7 @@ let _suppressClickUntil_ = 0;
         const name = pill.getAttribute('data-owner-name') || 'Pengguna';
         const id = pill.getAttribute('data-owner-id') || '';
         const pop = document.createElement('div'); pop.id = 'owner-pop';
-        pop.innerHTML = `<div class="op-av"><span class="material-symbols-rounded">account_circle</span></div><div style="min-width:0; flex:1;"><div class="op-name">${escapeHtml(name)}</div><div class="op-lbl">ID pemilik</div><div class="op-id">${id ? idRowHTML_(id, false) : 'Tidak tersedia'}</div></div>`;
+        pop.innerHTML = `<div class="op-av" data-av-uid="${escapeHtml(id)}"><span class="material-symbols-rounded">account_circle</span></div><div style="min-width:0; flex:1;"><div class="op-name">${escapeHtml(name)}</div><div class="op-lbl">ID pemilik</div><div class="op-id">${id ? idRowHTML_(id, false) : 'Tidak tersedia'}</div></div>`;
         document.body.appendChild(pop);
         const pr = pill.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
         let left = pr.left - w - 10, top;
@@ -5391,7 +5467,7 @@ let _suppressClickUntil_ = 0;
 })();
 function ownerPillHTML_(name, id) {
     const n = String(name || 'Pengguna');
-    return `<span class="owner-pill" data-owner-name="${escapeHtml(n)}" data-owner-id="${escapeHtml(id || '')}"><span class="owner-pill-av"><span class="material-symbols-rounded">account_circle</span></span><span class="owner-pill-name">${escapeHtml(n)}</span></span>`;
+    return `<span class="owner-pill" data-owner-name="${escapeHtml(n)}" data-owner-id="${escapeHtml(id || '')}"><span class="owner-pill-av" data-av-uid="${escapeHtml(id || '')}"><span class="material-symbols-rounded">account_circle</span></span><span class="owner-pill-name">${escapeHtml(n)}</span></span>`;
 }
 
 let sharedSearchQ_ = '';
@@ -5476,7 +5552,10 @@ async function navigateSharedTo() {
         }
         return;
     }
-    if (r.ok && !r.authorized) { renderSharedAuthWall(r); return; }
+    if (r.ok && !r.authorized) {
+        if (sharedViewerUid && !sharedRelogTried_) { sharedRelogTried_ = true; if (await sesiUlang_(sharedViewerUid)) return navigateSharedTo(); }
+        renderSharedAuthWall(r); return;
+    }
     if (!r.ok || r.itemType !== 'folder') { renderShare404(); return; }
 
     sharedPathSegments = r.pathSegments;
@@ -6124,23 +6203,20 @@ async function showSharedListProps_(shareId) {
     const box = document.getElementById('folder-opt-container');
     const row = (k, v) => `<div style="display:flex; gap:10px; padding:8px 4px; border-bottom:1px solid var(--border-color); font-size:13.5px;"><span style="flex:0 0 38%; color:var(--text-muted);">${k}</span><b style="flex:1; min-width:0; overflow-wrap:anywhere;">${v}</b></div>`;
     const base = row('Nama', escapeHtml(it.itemName)) + row('Jenis', it.itemType === 'folder' ? 'Folder' : 'Berkas')
-        + row('Dibagikan oleh', escapeHtml(it.ownerName || 'Pengguna')) + row('Akses', it.role === 'edit' ? 'Bisa mengedit' : 'Hanya melihat');
+        + row('Akses', it.role === 'edit' ? 'Bisa mengedit' : 'Hanya melihat');
     document.getElementById('opt-folder-title').innerText = 'Properti';
-    box.innerHTML = base + `<div id="shared-props-extra" style="padding:10px 4px; color:var(--text-muted); font-size:13px;">Menghitung ukuran...</div>`;
+    box.innerHTML = base + `<div id="shared-props-extra" style="padding:10px 4px; color:var(--text-muted); font-size:13px;">Menghitung isi...</div>`;
     let extra = '';
     try {
         const raw = await fetchRawData_();
         const r = resolveSharedViewFromRaw(raw, shareId, currentOwnerId, []);
         if (r && r.ok && r.item && r.item.searchIndex) {
             const idx = r.item.searchIndex();
-            const size = idx.files.reduce((a, f) => a + (Number(f.size) || 0), 0);
-            extra = row('Ukuran', formatBytes(size)) + row('Isi', `${idx.folders.length} folder, ${idx.files.length} file`);
-        } else if (r && r.ok && r.item) {
-            extra = row('Ukuran', formatBytes(Number(r.item.size) || 0));
+            extra = row('Isi', `${idx.folders.length} folder, ${idx.files.length} file`);
         }
     } catch (e) {}
     const ex = document.getElementById('shared-props-extra');
-    if (ex) ex.outerHTML = extra || `<div style="padding:10px 4px; color:var(--text-muted); font-size:13px;">Ukuran tidak bisa dihitung sekarang.</div>`;
+    if (ex) ex.outerHTML = extra || `<div style="padding:10px 4px; color:var(--text-muted); font-size:13px;">Isi folder tidak bisa dihitung sekarang.</div>`;
 }
 async function pasteSharedClipHere_(targetFolder) {
     const c = clipboardItem; if (!c) return;
@@ -7168,7 +7244,7 @@ function exitSharedView() {
     sharedLoginPromptDismissed = false;
     const ownerIdToRestore = preShareOwnerId;
     pendingShareCode = null; pendingShareResolved = null; sharedRootItem = null; sharedCurrentPath = ''; sharedSearchQ_ = '';
-    sharedViewerUid = ''; preShareOwnerId = ''; preShareUser = '';
+    sharedViewerUid = ''; sharedRelogTried_ = false; preShareOwnerId = ''; preShareUser = '';
     window.history.replaceState({}, document.title, location.origin + location.pathname);
 
     const acc = accountsList.find(a => a.ownerId === ownerIdToRestore) || getActiveStoredAccount();
