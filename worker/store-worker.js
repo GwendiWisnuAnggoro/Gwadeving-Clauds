@@ -68,11 +68,15 @@ export class Store extends DurableObject {
   }
 
   // ---- dipakai web ----
-  cari(uid, teks) { // pencarian penerima share dari file master (hanya akun valid)
-    const s = String(teks || '').toLowerCase().trim().replace(/[\\%_]/g, c => '\\' + c);
+  cari(uid, teks) { // pencarian penerima share (nama ATAU ID) dari file master (hanya akun valid)
+    const raw = String(teks || '').toLowerCase().trim();
+    const s = raw.replace(/[\\%_]/g, c => '\\' + c);
     if (!s || !uid) return { results: [] };
-    return { results: this.q("SELECT d FROM r WHERE t = 'DB_08' AND d IS NOT NULL AND i LIKE ? ESCAPE '\\' LIMIT 20", '%' + s + '%')
-      .map(x => JSON.parse(x.d)).filter(r => r[0] !== uid).slice(0, 8).map(r => ({ uid: r[0], username: r[1] })) };
+    const hasil = this.q("SELECT d FROM r WHERE t = 'DB_08' AND d IS NOT NULL AND (i LIKE ? ESCAPE '\\' OR d LIKE ? ESCAPE '\\') LIMIT 60", '%' + s + '%', '%' + s + '%')
+      .map(x => JSON.parse(x.d))
+      .filter(r => r[0] !== uid && (String(r[1]).toLowerCase().includes(raw) || String(r[0]).toLowerCase().includes(raw)));
+    hasil.sort((a, b) => (String(b[0]).toLowerCase() === raw ? 1 : 0) - (String(a[0]).toLowerCase() === raw ? 1 : 0));
+    return { results: hasil.slice(0, 8).map(r => ({ uid: r[0], username: r[1] })) };
   }
   sync({ uid, s, since }) {
     const v = this.ctx.storage.kv.get('_ver') || 0;
