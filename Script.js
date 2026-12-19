@@ -847,7 +847,7 @@ function openActionMenuModal() {
         div.id = 'action-menu-paste-item';
         div.innerHTML = `
             <div class="action-menu-item" onclick="closeActionMenuModal(); pasteClipboardHere();">
-                <span class="material-symbols-rounded" style="color:var(--primary);">content_paste</span><span>Tempel "${escapeHtml(clipboardItem.label)}" di sini</span>
+                <span class="material-symbols-rounded" style="color:var(--primary);">${clipboardItem.mode === 'cut' ? 'content_cut' : 'content_paste'}</span><span>${clipboardItem.mode === 'cut' ? 'Pindahkan' : 'Tempel'} "${escapeHtml(clipboardItem.label)}" di sini</span>
             </div>
             <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 6px 0;">`;
         container.insertBefore(div, container.firstChild);
@@ -1470,31 +1470,67 @@ function navigateToFolder(path) {
         #folder-tree-pop .ft-row:hover { background:var(--surface-subtle, rgba(0,0,0,.05)); }
         #folder-tree-pop .ft-row.cur { background:var(--primary-light, rgba(0,0,0,.06)); font-weight:800; color:var(--primary); }
         #folder-tree-pop .ft-row.kid { color:var(--text-muted); }
+        .ft-arrow .material-symbols-rounded { transition: transform .2s; }
+        .ft-arrow.open .material-symbols-rounded { transform: rotate(90deg); }
         #folder-tree-pop .ft-badge { font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; background:var(--primary); color:#fff; margin-left:6px; }
     `;
     document.head.appendChild(st);
 })();
 function closeFolderTree_() {
-    const p = document.getElementById('folder-tree-pop'); if (p) p.remove();
+    const p = document.getElementById('folder-tree-pop'); if (p) { if (p._cleanup) p._cleanup(); p.remove(); }
     document.removeEventListener('pointerdown', _ftOutside_, true);
     document.removeEventListener('keydown', _ftEsc_, true);
 }
 function _ftOutside_(e) { const p = document.getElementById('folder-tree-pop'); if (p && !p.contains(e.target) && !e.target.closest('.crumb-dd')) closeFolderTree_(); }
 function _ftEsc_(e) { if (e.key === 'Escape') closeFolderTree_(); }
+const folderTreeOpen_ = new Set();
+function showTreePopup_(btn, rows) {
+    const pad = d => 10 + Math.min(d, 6) * 18;
+    const html = rows.map((r, i) => `<div class="ft-row ${r.cur ? 'cur' : ''} ${r.kid ? 'kid' : ''}" data-i="${i}" style="padding-left:${pad(r.depth)}px; cursor:${r.go ? 'pointer' : 'default'}; ${r.disabled ? 'opacity:.5;' : ''}">${r.depth > 0 ? '<span class="material-symbols-rounded" style="font-size:16px; opacity:.55;">subdirectory_arrow_right</span>' : ''}<span class="material-symbols-rounded" style="font-size:20px;">${r.icon}</span><span>${escapeHtml(r.label)}</span>${r.cur ? '<span class="ft-badge">Kamu di sini</span>' : ''}</div>`).join('');
+    const r0 = btn.getBoundingClientRect();
+    const pop = document.createElement('div'); pop.id = 'folder-tree-pop'; pop.innerHTML = html;
+    const left = Math.max(8, Math.min(r0.left, window.innerWidth - 8 - 120));
+    pop.style.left = left + 'px'; pop.style.top = (r0.bottom + 6) + 'px';
+    pop.style.width = Math.min(340, window.innerWidth - left - 8) + 'px';
+    pop.style.maxHeight = Math.max(160, Math.min(window.innerHeight * 0.55, window.innerHeight - r0.bottom - 16)) + 'px';
+    document.body.appendChild(pop);
+    let drag = null, moved = false;
+    pop.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'touch') return;
+        drag = { x: e.clientX, y: e.clientY, sl: pop.scrollLeft, st: pop.scrollTop }; moved = false;
+    });
+    const mv = e => {
+        if (!drag) return;
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!moved && Math.abs(dx) + Math.abs(dy) > 5) { moved = true; pop.classList.add('grabbing'); }
+        if (moved) { pop.scrollLeft = drag.sl - dx; pop.scrollTop = drag.st - dy; }
+    };
+    const up = () => { drag = null; pop.classList.remove('grabbing'); };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    pop._cleanup = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); };
+    pop.addEventListener('click', e => {
+        if (moved) { moved = false; return; }
+        const rw = e.target.closest('.ft-row'); if (!rw) return;
+        const r = rows[Number(rw.getAttribute('data-i'))];
+        if (!r || !r.go) return;
+        closeFolderTree_(); r.go();
+    });
+    document.addEventListener('pointerdown', _ftOutside_, true);
+    document.addEventListener('keydown', _ftEsc_, true);
+}
 function toggleFolderTree_(ev) {
     if (ev) ev.stopPropagation();
     if (document.getElementById('folder-tree-pop')) { closeFolderTree_(); return; }
     const btn = ev && ev.currentTarget ? ev.currentTarget : document.querySelector('.crumb-dd');
     if (!btn) return;
     const segs = currentPath ? currentPath.split('/') : [];
-    const pad = d => 10 + d * 18;
-    const row = (depth, icon, label, path, cls, badge) => `<div class="ft-row ${cls || ''}" style="padding-left:${pad(depth)}px; cursor:pointer;" data-path="${escapeHtml(path)}">${depth > 0 ? '<span class="material-symbols-rounded" style="font-size:16px; opacity:.55;">subdirectory_arrow_right</span>' : ''}<span class="material-symbols-rounded" style="font-size:20px;">${icon}</span><span>${escapeHtml(label)}</span>${badge ? '<span class="ft-badge">Kamu di sini</span>' : ''}</div>`;
-    let html = row(0, 'home', 'Beranda', '', segs.length === 0 ? 'cur' : '', segs.length === 0);
+    const go = p => () => { if (p !== currentPath) navigateToFolder(p); };
+    const rows = [{ depth: 0, icon: 'home', label: 'Beranda', cur: segs.length === 0, go: go('') }];
     let built = '';
     segs.forEach((seg, i) => {
         built = built ? built + '/' + seg : seg;
         const isCur = i === segs.length - 1;
-        html += row(i + 1, isCur ? 'folder_open' : 'folder', seg, built, isCur ? 'cur' : '', isCur);
+        rows.push({ depth: i + 1, icon: isCur ? 'folder_open' : 'folder', label: seg, cur: isCur, go: go(built) });
     });
     const kids = new Set();
     getAllFolderPaths().forEach(fp => {
@@ -1504,36 +1540,27 @@ function toggleFolderTree_(ev) {
             if (first) kids.add(currentPath ? currentPath + '/' + first : first);
         }
     });
-    Array.from(kids).sort((x, y) => x.localeCompare(y)).forEach(k => { html += row(segs.length + 1, 'folder', k.split('/').pop(), k, 'kid', false); });
-    const r = btn.getBoundingClientRect();
-    const pop = document.createElement('div'); pop.id = 'folder-tree-pop'; pop.innerHTML = html;
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - 8 - 120));
-    pop.style.left = left + 'px'; pop.style.top = (r.bottom + 6) + 'px';
-    pop.style.width = Math.min(340, window.innerWidth - left - 8) + 'px';
-    pop.style.maxHeight = Math.max(160, Math.min(window.innerHeight * 0.55, window.innerHeight - r.bottom - 16)) + 'px';
-    document.body.appendChild(pop);
-    // grab-to-scroll (mouse/pen); sentuhan memakai scroll bawaan
-    let drag = null, moved = false;
-    pop.addEventListener('pointerdown', e => {
-        if (e.pointerType === 'touch') return;
-        drag = { x: e.clientX, y: e.clientY, sl: pop.scrollLeft, st: pop.scrollTop }; moved = false;
+    Array.from(kids).sort((x, y) => x.localeCompare(y)).forEach(k => rows.push({ depth: segs.length + 1, icon: 'folder', label: k.split('/').pop(), kid: true, go: go(k) }));
+    showTreePopup_(btn, rows);
+}
+function toggleSharedTree_(ev) {
+    if (ev) ev.stopPropagation();
+    if (document.getElementById('folder-tree-pop')) { closeFolderTree_(); return; }
+    const btn = ev && ev.currentTarget ? ev.currentTarget : document.querySelector('#shared-breadcrumb .crumb-dd');
+    if (!btn) return;
+    const curParts = (sharedCurrentPath || '').split('/').filter(Boolean);
+    const rootPartsCount = Math.max(curParts.length - sharedPathSegments.length, 0);
+    const rows = [];
+    curParts.forEach((seg, idx) => {
+        const isLast = idx === curParts.length - 1;
+        const can = !isLast && idx >= rootPartsCount - 1;
+        rows.push({ depth: idx, icon: isLast ? 'folder_open' : 'folder', label: seg, cur: isLast, disabled: !isLast && !can, go: can ? () => jumpSharedBreadcrumb(idx - rootPartsCount) : null });
     });
-    window.addEventListener('pointermove', e => {
-        if (!drag) return;
-        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-        if (!moved && Math.abs(dx) + Math.abs(dy) > 5) { moved = true; pop.classList.add('grabbing'); }
-        if (moved) { pop.scrollLeft = drag.sl - dx; pop.scrollTop = drag.st - dy; }
+    ((sharedContentsCache && sharedContentsCache.subfolders) || []).forEach(sf => {
+        const n = sf.split('/').pop();
+        rows.push({ depth: curParts.length, icon: 'folder', label: n, kid: true, go: () => enterSharedSubfolder(n) });
     });
-    window.addEventListener('pointerup', () => { drag = null; pop.classList.remove('grabbing'); });
-    pop.addEventListener('click', e => {
-        if (moved) { moved = false; return; }
-        const rw = e.target.closest('.ft-row'); if (!rw) return;
-        const path = rw.getAttribute('data-path') || '';
-        closeFolderTree_();
-        if (path !== currentPath) navigateToFolder(path);
-    });
-    document.addEventListener('pointerdown', _ftOutside_, true);
-    document.addEventListener('keydown', _ftEsc_, true);
+    showTreePopup_(btn, rows);
 }
 
 function getAllFolderPaths() {
@@ -1724,20 +1751,44 @@ function renderFolderTabOnly(filterText = '') {
     let all = getAllFolderPaths();
     if (filterText) all = all.filter(fp => fp.toLowerCase().includes(filterText.toLowerCase()));
     all.sort((x, y) => { const a = x.split('/'), b = y.split('/'); for (let i = 0; i < Math.min(a.length, b.length); i++) { const c = a[i].localeCompare(b[i]); if (c) return c; } return a.length - b.length; });
-    renderInBatches_(folderList, all, (fullFolderPath) => {
+    const filtering = !!filterText;
+    const roots = filtering ? Array.from(new Set(all.map(p => p.split('/')[0]))) : all.filter(p => p.indexOf('/') === -1);
+    const isVisible_ = p => { const parts = p.split('/'); let acc = ''; for (let i = 0; i < parts.length - 1; i++) { acc = acc ? acc + '/' + parts[i] : parts[i]; if (!folderTreeOpen_.has(acc)) return false; } return true; };
+    const rowFor_ = (fullFolderPath, repaint) => {
         const stats = getFolderStats(fullFolderPath);
         const depth_ = fullFolderPath.split('/').length - 1;
         let metaText = `${stats.files} file`; if (stats.size > 0) metaText += ` • ${formatBytes(stats.size)}`;
+        const hasKids = !filtering && all.some(x => x.startsWith(fullFolderPath + '/'));
+        const open = folderTreeOpen_.has(fullFolderPath);
+        const wrap = document.createElement('div');
+        wrap.style.paddingLeft = (Math.min(depth_, 4) * 14) + 'px';
         const card = document.createElement('div'); card.className = 'folder-card';
-        card.style.gridColumn = '1 / -1'; card.style.marginLeft = (depth_ * 18) + 'px';
         card.onclick = (e) => { if (!e.target.closest('button')) navigateToFolder(fullFolderPath); };
         const safeAttrPath = jsStr(fullFolderPath);
+        const arrow = hasKids
+            ? `<button class="icon-btn ft-arrow ${open ? 'open' : ''}" data-arrow="1" title="${open ? 'Tutup' : 'Buka'}" style="padding:2px; flex-shrink:0;"><span class="material-symbols-rounded" style="font-size:24px;">chevron_right</span></button>`
+            : `<span style="width:28px; flex-shrink:0;"></span>`;
+        const inside = depth_ > 0 ? `<span class="material-symbols-rounded" style="font-size:18px; color:var(--text-muted); flex-shrink:0;">subdirectory_arrow_right</span>` : '';
         card.innerHTML = `
-            <div class="folder-icon-box"><span class="material-symbols-rounded">folder</span></div>
+            ${arrow}${inside}
+            <div class="folder-icon-box"><span class="material-symbols-rounded">${hasKids && open ? 'folder_open' : 'folder'}</span></div>
             <div class="folder-info"><span class="folder-name" title="${escapeHtml(fullFolderPath)}">${escapeHtml(fullFolderPath.split('/').pop())}</span><span class="folder-meta">${metaText}</span></div>
             <button class="icon-btn" style="padding:4px; margin-right:-4px;" onclick="openFolderOptions(event, '${safeAttrPath}')"><span class="material-symbols-rounded" style="font-size:22px;">more_vert</span></button>
         `;
-        return card;
+        const ab = card.querySelector('[data-arrow]');
+        if (ab) ab.onclick = (e) => { e.stopPropagation(); if (open) folderTreeOpen_.delete(fullFolderPath); else folderTreeOpen_.add(fullFolderPath); repaint(); };
+        wrap.appendChild(card);
+        return wrap;
+    };
+    renderInBatches_(folderList, roots, (root) => {
+        const group = document.createElement('div'); group.className = 'ft-group'; group.style.gridColumn = '1 / -1';
+        const paint = () => {
+            group.innerHTML = '';
+            all.filter(p => p === root || p.startsWith(root + '/')).filter(p => filtering || isVisible_(p))
+                .forEach(p => group.appendChild(rowFor_(p, paint)));
+        };
+        paint();
+        return group;
     }, `<div style="grid-column:1/-1; text-align:center; padding:60px 20px; color:var(--text-muted); font-size:14px;">Belum ada folder.</div>`);
 }
 
@@ -2062,7 +2113,7 @@ function updateSelectionToolbar() {
             actionContainer.innerHTML = `
                 <button class="icon-btn" onclick="copySelectedItemsToClipboard()" title="Salin"><span class="material-symbols-rounded">content_copy</span></button>
                 <button class="icon-btn" onclick="downloadOwnSelectedBulk()" title="Download"><span class="material-symbols-rounded">download</span></button>
-                <button class="icon-btn" onclick="openMoveModal('bulk')" title="Pindahkan"><span class="material-symbols-rounded">drive_file_move</span></button>
+                <button class="icon-btn" onclick="cutSelectedItemsToClipboard()" title="Pindahkan"><span class="material-symbols-rounded">content_cut</span></button>
                 <button class="icon-btn" onclick="processDeleteBulk()" style="color: var(--danger);" title="Pindah ke Sampah"><span class="material-symbols-rounded">delete</span></button>
             `;
         } else {
@@ -2209,8 +2260,8 @@ function updateFabForPaste() {
             <div style="display:flex; align-items:center; gap:8px;">
                 <span class="material-symbols-rounded" onclick="event.stopPropagation(); clearClipboard()" style="font-size:20px; cursor:pointer; padding:6px; margin-left:-8px; border-radius:50%; transition:0.2s;" onmouseover="this.style.background='rgba(255,255,255,0.2)'" onmouseout="this.style.background='transparent'">close</span>
                 <div style="width:1.5px; height:24px; background:rgba(255,255,255,0.4);"></div>
-                <span class="material-symbols-rounded" style="font-size: 24px; margin-left:4px;">content_paste</span>
-                <span style="font-size:14.5px; font-weight:700; margin-right:4px;">Tempel</span>
+                <span class="material-symbols-rounded" style="font-size: 24px; margin-left:4px;">${clipboardItem.mode === 'cut' ? 'content_cut' : 'content_paste'}</span>
+                <span style="font-size:14.5px; font-weight:700; margin-right:4px;">${clipboardItem.mode === 'cut' ? 'Pindah' : 'Tempel'}</span>
             </div>
         `;
         fab.onclick = pasteClipboardHere;
@@ -2224,9 +2275,10 @@ function updateFabForPaste() {
 }
 
 function clearClipboard() {
+    const wasCut = clipboardItem && clipboardItem.mode === 'cut';
     clipboardItem = null;
     updateFabForPaste();
-    showToast("Batal menyalin.", false);
+    showToast(wasCut ? "Batal memindahkan." : "Batal menyalin.", false);
 }
 
 function copyFileToClipboard() {
@@ -2247,10 +2299,73 @@ function copyFolderToClipboard() {
     showToast(`Folder "${folderName}" disalin. Buka folder tujuan lalu tekan Tempel.`, false);
 }
 
+function _cutHint_() { return 'Buka folder tujuan lalu tekan Pindah.'; }
+function cutFileToClipboard() {
+    closeFileOptions();
+    if (!selectedFileForAction) return;
+    const displayName = selectedFileForAction.name + (selectedFileForAction.format ? '.' + selectedFileForAction.format : '');
+    clipboardItem = { type: 'file', id: selectedFileForAction.id, label: displayName, mode: 'cut' };
+    updateFabForPaste();
+    showToast(`"${displayName}" dipotong. ${_cutHint_()}`, false);
+}
+function cutFolderToClipboard() {
+    closeFolderOptions();
+    if (!selectedFolderForAction) return;
+    const folderName = selectedFolderForAction.split('/').pop();
+    clipboardItem = { type: 'folder', path: selectedFolderForAction, label: folderName, mode: 'cut' };
+    updateFabForPaste();
+    showToast(`Folder "${folderName}" dipotong. ${_cutHint_()}`, false);
+}
+function cutSelectedItemsToClipboard() {
+    const items = [];
+    selectedFileIds.forEach(id => { const f = stateArray.active.find(x => x.id === id); if (f) items.push({ type: 'file', id: f.id, label: f.name + (f.format ? '.' + f.format : '') }); });
+    selectedFolderPaths.forEach(path => items.push({ type: 'folder', path, label: path.split('/').pop() }));
+    if (!items.length) return;
+    clipboardItem = { type: 'multi', items, label: `${items.length} item`, mode: 'cut' };
+    clearSelection();
+    updateFabForPaste();
+    showToast(`${items.length} item dipotong. ${_cutHint_()}`, false);
+}
+async function moveClipboardHere_(items, targetFolder) {
+    showLoadingOverlay(`Memindahkan ${items.length} item...`, true, false);
+    let done = 0, failed = 0;
+    try {
+        for (const item of items) {
+            if (item.type === 'file') {
+                const f = (stateArray.active || []).find(x => x.id === item.id);
+                const cur = f && f.folder && f.folder !== "#*null*#" ? f.folder : '';
+                if (f && cur === targetFolder) { failed++; continue; }
+                const res = await callGasAPI('move_folder', { fileId: item.id, folder: targetFolder, ownerId: currentOwnerId });
+                if (res && res.success === false) failed++; else { done++; if (f) f.folder = targetFolder; }
+            } else {
+                const oldPath = item.path;
+                const parent = oldPath.indexOf('/') !== -1 ? oldPath.substring(0, oldPath.lastIndexOf('/')) : '';
+                if (targetFolder === oldPath || targetFolder.startsWith(oldPath + '/') || parent === targetFolder) { failed++; continue; }
+                const newPath = targetFolder ? `${targetFolder}/${oldPath.split('/').pop()}` : oldPath.split('/').pop();
+                const res = await callGasAPI('move_folder_dir', { oldPath, newPath, ownerId: currentOwnerId });
+                if (res && res.success === false) failed++;
+                else {
+                    done++;
+                    if (stateArray.folders) stateArray.folders.forEach(x => { if (x.path === oldPath) x.path = newPath; else if (x.path.startsWith(oldPath + '/')) x.path = x.path.replace(oldPath, newPath); });
+                    if (stateArray.active) stateArray.active.forEach(x => { if (x.folder === oldPath) x.folder = newPath; else if (x.folder && x.folder.startsWith(oldPath + '/')) x.folder = x.folder.replace(oldPath, newPath); });
+                }
+            }
+            updateLoadingOverlay(Math.round((done + failed) / items.length * 100), `Memindahkan (${done + failed}/${items.length})...`);
+        }
+    } finally {
+        clipboardItem = null;
+        updateFabForPaste();
+        hideLoadingOverlay(); renderUI();
+        showToast(failed ? `${done} item dipindahkan, ${failed} gagal / sudah di folder ini.` : `${done} item berhasil dipindahkan.`, failed > 0);
+        await syncData();
+    }
+}
+
 async function pasteClipboardHere() {
     if (!clipboardItem) return;
     const targetFolder = (currentTab === 'home') ? currentPath : '';
     const items = clipboardItem.type === 'multi' ? clipboardItem.items : [clipboardItem];
+    if (clipboardItem.mode === 'cut') return moveClipboardHere_(items, targetFolder);
     showLoadingOverlay(`Menyalin ${items.length} item...`, true, false);
     let done=0, failed=0;
     try {
@@ -2289,7 +2404,7 @@ function openFolderOptions(e, path) {
         ${(() => { const fo = stateArray.folders.find(x => x.path === path); return ownerShareActive_(fo && fo.shareInfo) ? COPY_LINK_ITEM_HTML_('ownerCopyFolderLink()') : ''; })()}
         <div class="action-menu-item" onclick="openRenameFolderModal()"><span class="material-symbols-rounded">edit</span> Ganti Nama Folder</div>
         <div class="action-menu-item" onclick="downloadFolderAsZipOwner()"><span class="material-symbols-rounded">folder_zip</span> Download sebagai ZIP</div>
-        <div class="action-menu-item" onclick="openMoveModal('folder')"><span class="material-symbols-rounded">drive_file_move</span> Pindahkan Folder</div>
+        <div class="action-menu-item" onclick="cutFolderToClipboard()"><span class="material-symbols-rounded">content_cut</span> Pindahkan Folder</div>
         <div class="action-menu-item" onclick="copyFolderToClipboard()"><span class="material-symbols-rounded">content_copy</span> Salin Items</div>
         <div class="action-menu-item" onclick="openFolderInfoModal()"><span class="material-symbols-rounded">info</span> Informasi</div>
         <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 6px 0;">
@@ -2361,7 +2476,7 @@ function openFileMenu(e, fileId) {
             <div class="action-menu-item" onclick="openFileInfoModal()"><span class="material-symbols-rounded">info</span> Detail Berkas</div>
             <div class="action-menu-item" onclick="downloadSelectedFile()"><span class="material-symbols-rounded">download</span> Download Berkas</div>
             <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 6px 0;">
-            <div class="action-menu-item" onclick="openMoveModal('file')"><span class="material-symbols-rounded">drive_file_move</span> Pindahkan</div>
+            <div class="action-menu-item" onclick="cutFileToClipboard()"><span class="material-symbols-rounded">content_cut</span> Pindahkan</div>
             <div class="action-menu-item" onclick="copyFileToClipboard()"><span class="material-symbols-rounded">content_copy</span> Salin Items</div>
             <hr style="border: 0; border-top: 1px solid var(--border-color); margin: 6px 0;">
             <div class="action-menu-item danger" onclick="confirmDeleteIndividualFile()"><span class="material-symbols-rounded">delete</span> Buang ke Sampah</div>
@@ -3113,19 +3228,77 @@ function handleMultiFileSelect(input) {
     setTimeout(() => { input.value = ""; }, 500);
 }
 
+async function computeImagePreviewBlob_(fileInput, format) {
+    let previewBlob = null;
+    let extractedJpegFallback = null;
+    const needsHeavyDecode = ['heic', 'heif', 'tif', 'tiff'].includes(format);
+    const decodeTimeoutMs = needsHeavyDecode ? 60000 : 15000;
+
+    try {
+        previewBlob = await Promise.race([
+            convertImageToWebP(fileInput, 5 * 1024 * 1024, format),
+            new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), decodeTimeoutMs))
+        ]);
+    } catch (e) { previewBlob = null; }
+
+    if (!previewBlob && ['cr2', 'nef', 'arw', 'dng', 'raw', 'rw2', 'orf', 'pef', 'srw', 'heic', 'heif'].includes(format)) {
+        try {
+            const u8 = await extractRawEmbeddedPreview(fileInput);
+            if (u8) {
+                const extracted = new Blob([u8], { type: 'image/jpeg' });
+                extractedJpegFallback = extracted;
+                try {
+                    previewBlob = await Promise.race([
+                        convertImageToWebP(extracted, 5 * 1024 * 1024),
+                        new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 9000))
+                    ]);
+                } catch (e) { previewBlob = null; }
+            }
+        } catch (e) { }
+    }
+
+    if (!previewBlob && extractedJpegFallback) previewBlob = extractedJpegFallback;
+    return previewBlob;
+}
+
+// Antrean kerja thumbnail (maks 2 sekaligus agar HP tidak berat)
+const _prevJobs_ = []; let _prevActive_ = 0;
+function prevRun_(fn) {
+    return new Promise((res) => { _prevJobs_.push({ fn, res }); prevPump_(); });
+}
+function prevPump_() {
+    while (_prevActive_ < 2 && _prevJobs_.length) {
+        const j = _prevJobs_.shift(); _prevActive_++;
+        j.fn().then(j.res, () => j.res(null)).finally(() => { _prevActive_--; prevPump_(); });
+    }
+}
+function updateQueueThumb_(item) {
+    const card = document.getElementById(`upload-queue-card-${item.qid}`);
+    const box = card && card.querySelector('.upload-queue-thumb');
+    if (!box) { renderUploadQueue(); return; }
+    box.innerHTML = queueThumbInnerHTML_(item);
+}
+function queueThumbInnerHTML_(qItem) {
+    const iconName = getFileIcon(qItem.ext);
+    if (qItem.thumbLoading) return `<div class="uq-skel"></div>`;
+    return qItem.previewUrl
+        ? `<img src="${qItem.previewUrl}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'material-symbols-rounded',textContent:'${iconName}'}));">`
+        : `<span class="material-symbols-rounded">${iconName}</span>`;
+}
 function prepareQueueItemPreview(item) {
     const format = (item.ext || '').toLowerCase();
-    if (IMAGE_EXTENSIONS.has(format)) {
-        item.previewUrl = URL.createObjectURL(item.file);
-        renderUploadQueue();
-    } else if (VIDEO_EXTENSIONS.has(format) || item.file.type.startsWith('video/')) {
-        generateVideoThumbnail(item.file).then(blob => {
-            if (!blob || !uploadQueue.includes(item)) return;
-            item.thumbBlob = blob;
-            item.previewUrl = URL.createObjectURL(blob);
-            renderUploadQueue();
-        });
-    }
+    const isImg = IMAGE_EXTENSIONS.has(format);
+    const isVid = VIDEO_EXTENSIONS.has(format) || (item.file.type || '').startsWith('video/');
+    if (!isImg && !isVid) return;
+    item.thumbLoading = true;
+    item.thumbPromise = prevRun_(() => isImg ? computeImagePreviewBlob_(item.file, format) : generateVideoThumbnail(item.file)).then(blob => {
+        item.thumbLoading = false;
+        if (!uploadQueue.includes(item)) return blob;
+        if (blob) { item.thumbBlob = blob; item.previewUrl = URL.createObjectURL(blob); }
+        else if (isImg) { item.previewUrl = URL.createObjectURL(item.file); }
+        updateQueueThumb_(item);
+        return blob;
+    });
 }
 
 function updateQueueName(index, newName) { if (uploadQueue[index]) uploadQueue[index].customName = newName; }
@@ -3246,10 +3419,7 @@ function renderUploadQueue() {
     if (uploadQueue.length === 0) { container.innerHTML = ``; return; }
     let htmlContent = '';
     uploadQueue.forEach((qItem, index) => {
-        const iconName = getFileIcon(qItem.ext);
-        const thumbInner = qItem.previewUrl
-            ? `<img src="${qItem.previewUrl}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'material-symbols-rounded',textContent:'${iconName}'}));">`
-            : `<span class="material-symbols-rounded">${iconName}</span>`;
+        const thumbInner = queueThumbInnerHTML_(qItem);
 
         let statusHTML;
         if (qItem.status === 'selected') {
@@ -3438,6 +3608,7 @@ function generateVideoThumbnail(file) {
 // Thumbnail yang baru jadi langsung dimasukkan ke kotak kecil di kiri kartu antrean.
 function setQueueItemThumb_(item, blob) {
     if (!item || !blob || !uploadQueue.includes(item)) return;
+    if (item.thumbBlob === blob && item.previewUrl) return;
     const old = item.previewUrl;
     item.thumbBlob = blob;
     item.previewUrl = URL.createObjectURL(blob);
@@ -3449,6 +3620,8 @@ function setQueueItemThumb_(item, blob) {
 (function injectUploadBarStyles_() {
     const st = document.createElement('style');
     st.textContent = `
+        .uq-skel { width:100%; height:100%; min-height:40px; border-radius:inherit; background:linear-gradient(90deg, rgba(148,163,184,.16) 25%, rgba(148,163,184,.34) 50%, rgba(148,163,184,.16) 75%); background-size:200% 100%; animation:uqSkel 1.2s ease-in-out infinite; }
+        @keyframes uqSkel { 0% { background-position:200% 0; } 100% { background-position:-200% 0; } }
         #upload-progress-box .progress-track, .upload-queue-card .progress-track {
             background: linear-gradient(rgba(148,163,184,.22), rgba(148,163,184,.22)) bottom / 100% 1px no-repeat;
         }
@@ -3599,13 +3772,12 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
     let itemCancelled = false;
 
     const setStatusText = (txt) => { item.statusText = txt; updateQueueItemProgress(item.qid, item.progressPercent, txt); };
-    setStatusText(`${prefix}Menyiapkan...`);
+    setStatusText(`${prefix}Mengupload files...`);
 
     let thumbTelegramId = null;
 
     if (fileInput.type.startsWith('video/') || VIDEO_EXTENSIONS.has(format)) {
-        setStatusText(`${prefix}Membuat thumbnail video...`);
-        let thumbBlob = item.thumbBlob || await generateVideoThumbnail(fileInput);
+        let thumbBlob = item.thumbBlob || (item.thumbPromise ? await item.thumbPromise : await generateVideoThumbnail(fileInput));
 
         if (isUploadCancelled || item.cancelRequested) return false;
 
@@ -3629,37 +3801,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
         }
     }
     else if (IMAGE_EXTENSIONS.has(format)) {
-        setStatusText(`${prefix}Menyiapkan preview image...`);
-        let previewBlob = null;
-        let extractedJpegFallback = null;
-        const needsHeavyDecode = ['heic', 'heif', 'tif', 'tiff'].includes(format);
-        const decodeTimeoutMs = needsHeavyDecode ? 60000 : 15000;
-        if (needsHeavyDecode) setStatusText(`${prefix}Mendekode ${format.toUpperCase()} untuk thumbnail...`);
-
-        try {
-            previewBlob = await Promise.race([
-                convertImageToWebP(fileInput, 5 * 1024 * 1024, format),
-                new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), decodeTimeoutMs))
-            ]);
-        } catch (e) { previewBlob = null; }
-
-        if (!previewBlob && ['cr2', 'nef', 'arw', 'dng', 'raw', 'rw2', 'orf', 'pef', 'srw', 'heic', 'heif'].includes(format)) {
-            try {
-                const u8 = await extractRawEmbeddedPreview(fileInput);
-                if (u8) {
-                    const extracted = new Blob([u8], { type: 'image/jpeg' });
-                    extractedJpegFallback = extracted;
-                    try {
-                        previewBlob = await Promise.race([
-                            convertImageToWebP(extracted, 5 * 1024 * 1024),
-                            new Promise((_, reject) => setTimeout(() => reject(new Error("Timeout")), 9000))
-                        ]);
-                    } catch (e) { previewBlob = null; }
-                }
-            } catch (e) { }
-        }
-
-        if (!previewBlob && extractedJpegFallback) previewBlob = extractedJpegFallback;
+        let previewBlob = item.thumbPromise ? await item.thumbPromise : await computeImagePreviewBlob_(fileInput, format);
 
         if (previewBlob) {
             setQueueItemThumb_(item, previewBlob);
@@ -3683,7 +3825,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
 
     if (isUploadCancelled || item.cancelRequested) return false;
 
-    setStatusText(`${prefix}Memulai upload...`);
+    setStatusText(`${prefix}Mengupload files...`);
     const totalChunks = Math.ceil(fileInput.size / CHUNK_SIZE);
     const uploadedChunks = [];
     let bytesSoFar = 0;
@@ -3728,7 +3870,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
             try {
                 chunkResult = await uploadChunkXHR(fd, bytesSoFar, fileInput.size, (loaded, total) => {
                     let percent = (loaded / total) * 100;
-                    if (percent > 100) percent = 100;
+                    if (percent > 99) percent = 99;
                     percent = Number(percent.toFixed(1));
                     item.progressPercent = percent;
                     item.loadedBytes = loaded;
@@ -3778,7 +3920,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
             }
         }
         item.loadedBytes = bytesSoFar;
-        item.progressPercent = Number(((bytesSoFar / fileInput.size) * 100).toFixed(1));
+        item.progressPercent = Math.min(99, Number(((bytesSoFar / fileInput.size) * 100).toFixed(1)));
         setStatusText(`${prefix}⏸ Terjeda ${item.progressPercent}% — ${errMsg.slice(0, 70)}. Lanjut otomatis saat tersambung...`);
         updateAggregateUploadUI();
         const tWait0 = Date.now();
@@ -3817,7 +3959,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
         uploadedChunks[0].up = wibIso_(serverNow_());
     }
     item.metaAttempted = true;
-    setStatusText(`${prefix}Menyimpan metadata...`);
+    setStatusText(`${prefix}Mengupload files...`);
     const fileEntry = { id: uniqueId, name: customName, originalName: fileInput.name, format: format, folder: folderTarget, size: fileInput.size, thumbId: thumbTelegramId };
     const pushToLocalCache = () => {
         if (isSharedUp) { if (!sharedContentsCache.files.some(f => f.id === uniqueId)) sharedContentsCache.files.push(fileEntry); }
@@ -3840,7 +3982,7 @@ async function processQueueItemInner_(item, currentIdx, totalFiles) {
                 const back = await waitForConnection_(aborted, 10 * 60 * 1000);
                 item.paused = false;
                 if (!back) return r;
-                setStatusText(`${prefix}Menyimpan metadata...`);
+                setStatusText(`${prefix}Mengupload files...`);
                 continue;
             }
             return r;
@@ -4896,16 +5038,7 @@ function renderSharedBreadcrumb(res, subPath) {
     let html = `<span class="shared-owner-label" title="Dibagikan oleh ${escapeHtml(res.ownerName || 'Pengguna')}" style="cursor:default;color:var(--text-muted)">Dibagikan oleh ${escapeHtml(res.ownerName || 'Pengguna')}</span>`;
     const curParts = (subPath || '').split('/').filter(Boolean);
     const rootPartsCount = Math.max(curParts.length - sharedPathSegments.length, 0);
-    curParts.forEach((seg, idx) => {
-        const isLast = idx === curParts.length - 1;
-        if (isLast) { html += ` <span>/</span> <span>${escapeHtml(seg)}</span>`; return; }
-        if (idx >= rootPartsCount - 1) {
-            const relDepth = idx - rootPartsCount;
-            html += ` <span>/</span> <span class="crumb-link" onclick="jumpSharedBreadcrumb(${relDepth})">${escapeHtml(seg)}</span>`;
-        } else {
-            html += ` <span>/</span> <span style="cursor:default;">${escapeHtml(seg)}</span>`;
-        }
-    });
+    if (curParts.length) html += `<span class="crumb-dd" onclick="toggleSharedTree_(event)"><span class="material-symbols-rounded" style="font-size:18px;">folder_open</span><span>Di dalam: <b>${escapeHtml(curParts[curParts.length - 1])}</b></span><span class="material-symbols-rounded" style="font-size:20px;">expand_more</span></span>`;
     el.innerHTML = html;
 }
 
