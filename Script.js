@@ -887,8 +887,8 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) avat
 (function injectIdStyles_() {
     const st = document.createElement('style');
     st.textContent = `
-        .id-row { display:flex; align-items:center; gap:4px; min-width:0; max-width:100%; }
-        .id-scroll { flex:1; min-width:0; overflow-x:auto; white-space:nowrap; scrollbar-width:none; -ms-overflow-style:none; -webkit-overflow-scrolling:touch; cursor:grab; touch-action:pan-x; user-select:none; -webkit-user-select:none; font-family:ui-monospace, Menlo, Consolas, monospace; }
+        .id-row { display:flex; align-items:center; gap:4px; min-width:0; max-width:100%; width:fit-content; }
+        .id-scroll { flex:0 1 auto; min-width:0; overflow-x:auto; white-space:nowrap; scrollbar-width:none; -ms-overflow-style:none; -webkit-overflow-scrolling:touch; cursor:grab; touch-action:pan-x; user-select:none; -webkit-user-select:none; font-family:ui-monospace, Menlo, Consolas, monospace; }
         .id-scroll::-webkit-scrollbar { display:none; }
         .id-copy { flex-shrink:0; display:flex; align-items:center; justify-content:center; border:none; background:transparent; color:var(--text-muted); cursor:pointer; padding:3px; border-radius:6px; }
         .id-copy:hover { background:var(--surface-subtle); color:var(--primary); }
@@ -965,7 +965,7 @@ function openProfileModal() {
     const pop = document.createElement('div'); pop.id = 'profile-pop';
     const row = (icon, label, fn, cls) => `<div class="pp-row ${cls || ''}" onclick="${fn}"><span class="material-symbols-rounded" style="font-size:22px;">${icon}</span><span>${label}</span></div>`;
     pop.innerHTML = `
-        <div class="pp-head">${avatarHTML_(cur, 52)}<div style="min-width:0; flex:1;"><div class="pp-name">${escapeHtml(cur.user)}</div><div class="pp-id">${idRowHTML_(cur.ownerId)}</div></div><button class="icon-btn" title="Edit profil" style="align-self:flex-start; margin:-4px -6px 0 0;" onclick="openProfileSettings_()"><span class="material-symbols-rounded" style="font-size:20px;">edit</span></button></div>
+        <div class="pp-head"><div style="position:relative; flex:0 0 auto;">${avatarHTML_(cur, 52)}<button type="button" title="Edit profil" style="position:absolute; top:-4px; right:-4px; width:24px; height:24px; padding:0; border-radius:50%; border:2px solid var(--surface,#fff); background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer;" onclick="openProfileSettings_()"><span class="material-symbols-rounded" style="font-size:14px;">edit</span></button></div><div style="min-width:0; flex:1;"><div class="pp-name">${escapeHtml(cur.user)}</div><div class="pp-id">${idRowHTML_(cur.ownerId)}</div></div></div>
         ${row('settings', 'Pengaturan', 'openProfileSettings_()')}
         ${row('sync', 'Reload Data', 'closeProfileModal(); syncData();')}
         ${row('switch_account', 'Ganti Akun', 'toggleSwitchAccountList_()')}
@@ -1013,7 +1013,7 @@ function openProfileSettings_() {
         <div class="ps-card">
             <div style="display:flex; align-items:center; justify-content:space-between;"><div style="font-size:18px; font-weight:800; color:var(--text-primary);">Pengaturan Profil</div><button class="icon-btn" onclick="closeProfileSettings_()"><span class="material-symbols-rounded">close</span></button></div>
             <div style="display:flex; flex-direction:column; align-items:center; gap:10px; margin-top:16px;">
-                <div id="ps-avatar">${avatarHTML_({ avatar: _psAvatar_ }, 88)}</div>
+                <div style="position:relative;"><div id="ps-avatar">${avatarHTML_({ avatar: _psAvatar_ }, 88)}</div><button type="button" title="Ganti foto" style="position:absolute; top:-4px; right:-4px; width:24px; height:24px; padding:0; border-radius:50%; border:2px solid var(--surface,#fff); background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; top:-2px; right:-2px;" onclick="document.getElementById('ps-file').click()"><span class="material-symbols-rounded" style="font-size:14px;">edit</span></button></div>
                 <div style="display:flex; gap:8px;">
                     <button style="border:1px solid var(--border-color); background:transparent; color:var(--text-primary); font-weight:700; cursor:pointer; padding:8px 14px; border-radius:10px;" onclick="document.getElementById('ps-file').click()">Unggah Foto</button>
                     <button id="ps-remove" style="border:1px solid var(--border-color); background:transparent; color:var(--text-primary); font-weight:700; cursor:pointer; padding:8px 14px; border-radius:10px; ${_psAvatar_ ? '' : 'display:none;'}" onclick="removeProfilePhoto_()">Hapus Foto</button>
@@ -7906,6 +7906,7 @@ async function vmEnsureOwner_() {
     const cols = (n, k) => `grid-template-columns:repeat(auto-fill,minmax(min(100%,${VM_MINW[k]}px),1fr))!important;`;
     let css = `
     .vm-host { display:contents; }
+    #vm-host-home[data-vm-on][data-vm-merge="0"] { display:block; position:relative; }
     .vm-bar-btn { margin-left:auto; }
     .vm-host[data-vm-on] .nm-scroll, .vm-host[data-vm-on] .file-title-text { min-width:0; }
     .vm-host[data-vm-hideext="1"] .nm-ext { display:none!important; }
@@ -7971,7 +7972,7 @@ async function vmEnsureOwner_() {
     .vm-host[data-vm-on][data-vm="list"] .file-card .file-info-area { flex:1; min-width:0; padding:0!important; }
     .vm-host[data-vm-on][data-vm="list"] .file-card .file-menu-btn, .vm-host[data-vm-on][data-vm="list"] .file-card > .icon-btn { position:absolute!important; top:50%!important; right:4px!important; transform:translateY(-50%)!important; }
     .vm-host[data-vm-on][data-vm="list"] .folder-card { padding-top:6px!important; padding-bottom:6px!important; }
-    .av-ring { padding:0!important; width:auto!important; height:auto!important; min-width:0!important; min-height:0!important; line-height:0!important; display:inline-flex!important; align-items:center; justify-content:center; border-radius:50%!important; border-width:2px!important; overflow:hidden; }
+    .av-ring { padding:0!important; width:auto!important; height:auto!important; min-width:0!important; min-height:0!important; line-height:0!important; display:inline-flex!important; align-items:center; justify-content:center; border-radius:50%!important; border:2px solid var(--primary)!important; box-shadow:none!important; box-sizing:border-box!important; overflow:hidden; }
     .vm-host[data-vm-on]:is([data-vm="large"],[data-vm="medium"],[data-vm="small"]) .folder-card { flex-direction:column!important; align-items:flex-start!important; gap:8px!important; position:relative; padding:12px!important; }
     .vm-host[data-vm-on]:is([data-vm="large"],[data-vm="medium"],[data-vm="small"]) .folder-card > .icon-btn { position:absolute!important; top:6px; right:6px; margin:0!important; }
     .vm-host[data-vm-on]:is([data-vm="large"],[data-vm="medium"],[data-vm="small"]) .folder-card .folder-info { width:100%; min-width:0; }
