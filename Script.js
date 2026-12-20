@@ -194,6 +194,8 @@ function disableNativeZoom() {
     if (vp) vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
 }
 
+// url = URL deployment (berakhiran /exec). Baris dengan url kosong dilewati.
+// Jangan tulis email/password di sini, file ini bisa dibaca publik.
 const AKUN_GAS = [
     { akun: "akun1", url: "https://script.google.com/macros/s/AKfycbz5LG2qUtWPS1Uoa24imsgFvVcVxOu4ZGsjzSdI7622fR6q9l_MNE4mp72HNMNb4q8Cvw/exec" },
     { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
@@ -2250,9 +2252,8 @@ function renderFolderTabOnly(filterText = '') {
     }, `<div style="grid-column:1/-1; text-align:center; padding:60px 20px; color:var(--text-muted); font-size:14px;">Belum ada folder.</div>`);
 }
 
-function filterFiles() {
-    renderUI();
-}
+let _filterT_ = null;
+function filterFiles() { clearTimeout(_filterT_); _filterT_ = setTimeout(renderUI, 300); }
 
 function renderFiles(filterText = '', mode = 'home') {
     const list = document.getElementById('file-list');
@@ -2738,6 +2739,7 @@ function clearClipboard() {
     const wasCut = clipboardItem && clipboardItem.mode === 'cut';
     clipboardItem = null;
     updateFabForPaste();
+    try { updateSharedPasteFab_(); } catch (e) {}
     showToast(wasCut ? "Batal memindahkan." : "Batal menyalin.", false);
 }
 
@@ -6338,7 +6340,7 @@ function sharedCopyFromMenu_(kind) {
     }
     clipboardItem = Object.assign({ src: 'shared', shareId: pendingShareCode, label, mode: 'copy', items: [entry] }, entry);
     updateFabForPaste(); updateSharedPasteFab_();
-    showToast(`"${label}" disalin. Pilih Tempel di sini atau Salin ke Drive-mu.`, false);
+    showToast(`"${label}" disalin. Tekan Tempel untuk menempelkan.`, false);
 }
 async function pasteSharedClipHere_(targetFolder, fromSharedPage) {
     const c = clipboardItem; if (!c) return;
@@ -6370,19 +6372,15 @@ function updateSharedPasteFab_() {
     const bodyEl = document.getElementById('shared-body');
     const active = !!(bodyEl && bodyEl.offsetParent !== null && pendingShareCode && sharedGridCtx_ && !sharedStandalone_);
     const isSharedClip = !!(c && c.src === 'shared');
-    if (!active || !c || (c.src && c.src !== 'own' && !isSharedClip) || (isSharedClip && !(sharedViewerUid || currentOwnerId))) { if (fab) fab.style.display = 'none'; return; }
+    if (!active || !c || (c.src && c.src !== 'own' && !isSharedClip) || (isSharedClip && !(sharedViewerUid || currentOwnerId))) { if (fab) fab.style.display = 'none'; const up0 = document.getElementById('shared-upload-fab'); if (up0) up0.style.visibility = ''; return; }
     if (!fab) { fab = document.createElement('div'); fab.id = 'shared-paste-fab'; document.body.appendChild(fab); }
-    const btn = 'display:flex; align-items:center; gap:8px; padding:13px 18px; border:none; border-radius:999px; background:var(--primary); color:#fff; font-weight:700; font-size:14.5px; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.25);';
-    fab.style.cssText = `position:fixed; right:20px; bottom:calc(var(--bottom-nav-height, 0px) + ${sharedUploadFabRole === 'edit' ? 88 : 16}px); z-index:1400; display:flex; flex-direction:column; align-items:flex-end; gap:10px;`;
-    if (isSharedClip) {
-        const canHere = sharedUploadFabRole === 'edit';
-        fab.innerHTML = `
-            ${canHere ? `<button type="button" style="${btn}" onclick="pasteSharedIntoShared_()"><span class="material-symbols-rounded" style="font-size:22px;">content_paste</span><span>Tempel di sini</span></button>` : ''}
-            <button type="button" style="${btn}" onclick="pasteSharedClipHere_('', true)"><span class="material-symbols-rounded" style="font-size:22px;">cloud_download</span><span>Salin ke Drive-mu</span></button>
-            <button type="button" style="${btn} background:var(--surface-subtle, #666); color:var(--text-main, #fff); padding:9px 14px; font-size:13px;" onclick="clearClipboard()"><span class="material-symbols-rounded" style="font-size:18px;">close</span><span>Batal</span></button>`;
-        return;
-    }
-    fab.innerHTML = `<button type="button" style="${btn}" onclick="pasteIntoShared_()"><span class="material-symbols-rounded" style="font-size:22px;">${c.mode === 'cut' ? 'content_cut' : 'content_paste'}</span><span>${c.mode === 'cut' ? 'Pindah ke sini' : 'Tempel di sini'}</span></button>`;
+    const pill = 'display:flex; align-items:center; gap:8px; height:52px; box-sizing:border-box; padding:0 22px; border:none; border-radius:999px; background:var(--primary); color:#fff; font-weight:700; font-size:14.5px; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.25); white-space:nowrap;';
+    const xb = 'display:flex; align-items:center; justify-content:center; width:52px; height:52px; flex:0 0 52px; box-sizing:border-box; border:none; border-radius:50%; background:var(--surface-subtle,#e5e7eb); color:var(--text-primary,#111); cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.25);';
+    fab.style.cssText = 'position:fixed; right:16px; bottom:calc(var(--bottom-nav-height, 0px) + 16px); z-index:1400; display:flex; flex-direction:row; align-items:center; gap:10px; max-width:calc(100vw - 32px);';
+    const up = document.getElementById('shared-upload-fab'); if (up) up.style.visibility = 'hidden'; // tombol + diganti Tempel
+    const cut = !isSharedClip && c.mode === 'cut';
+    const act = isSharedClip ? (sharedUploadFabRole === 'edit' ? 'pasteSharedIntoShared_()' : "pasteSharedClipHere_('', true)") : 'pasteIntoShared_()';
+    fab.innerHTML = `<button type="button" style="${pill}" onclick="${act}"><span class="material-symbols-rounded" style="font-size:22px;">${cut ? 'content_cut' : 'content_paste'}</span><span>${cut ? 'Pindah' : 'Tempel'}</span></button><button type="button" style="${xb}" title="Batal" onclick="clearClipboard()"><span class="material-symbols-rounded" style="font-size:24px;">close</span></button>`;
 }
 // salinan dari folder shared (mana pun) -> folder shared yang sedang dibuka (butuh edit di tujuan)
 async function pasteSharedIntoShared_() {
@@ -7846,6 +7844,7 @@ if ('serviceWorker' in navigator) {
 const VM_DEFAULT_ = { v: 1, size: 'xl', hideExt: false, merge: false, folderPos: 'top', sortBy: 'default', sortDir: 'asc', updated: 0 };
 const VM_SIZES_ = { xl: ['Ekstra Besar', '1 kolom', 1], large: ['Besar', '2 kolom', 2], medium: ['Sedang', '3 kolom', 3], small: ['Kecil', '4 kolom', 4], list: ['Daftar', 'baris', 1] };
 const VM_SORTS_ = { default: 'Bawaan', name: 'Nama', date: 'Tanggal', size: 'Ukuran', type: 'Tipe file' };
+let vmDraft_ = null;
 let vmPrefs_ = Object.assign({}, VM_DEFAULT_), vmOwner_ = '', vmSaveTimer_ = null, vmBusy_ = false;
 
 function vmSanitize_(p) {
@@ -7869,7 +7868,14 @@ function vmPushServer_() {
         try { await callGasAPI('set_prefs', { ownerId: vmOwner_, prefs: JSON.stringify(vmPrefs_) }); } catch (e) {}
     }, 700);
 }
+function vmDraftSet_(patch) {
+    const base = vmDraft_ || vmPrefs_;
+    if (patch.sortDir && base.sortBy === 'default' && !patch.sortBy) patch.sortBy = 'name';
+    vmDraft_ = vmSanitize_(Object.assign({}, base, patch));
+    vmSyncModal_();
+}
 function vmSet_(patch, silent) {
+    vmDraft_ = null;
     vmPrefs_ = vmSanitize_(Object.assign({}, vmPrefs_, patch, { updated: Date.now() }));
     vmStoreLocal_(); vmPushServer_(); vmRefreshAll_();
     if (!silent) vmSyncModal_();
@@ -7894,7 +7900,8 @@ async function vmEnsureOwner_() {
 // ---------- CSS ----------
 (function vmStyles_() {
     const st = document.createElement('style');
-    const cols = n => `grid-template-columns:repeat(${n},minmax(0,1fr))!important;`;
+    const VM_MINW = { xl: 280, large: 140, medium: 104, small: 84, list: 340 };
+    const cols = (n, k) => `grid-template-columns:repeat(auto-fill,minmax(min(100%,${VM_MINW[k]}px),1fr))!important;`;
     let css = `
     .vm-host { display:contents; }
     .vm-bar-btn { margin-left:auto; }
@@ -7910,9 +7917,40 @@ async function vmEnsureOwner_() {
     .vm-host[data-vm-merge="1"] #shared-folder-grid { margin:0!important; }
     .vm-host[data-vm-merge="1"] .folder-card, .vm-host[data-vm-merge="1"] .file-card { height:100%; box-sizing:border-box; }
     `;
+    css += `
+    .vm-toolrow { display:flex; justify-content:flex-end; margin:0 0 10px; }
+    .vm-tool-btn { display:inline-flex; align-items:center; gap:6px; height:36px; padding:0 14px; border:1px solid var(--border-color); border-radius:999px; background:transparent; color:var(--text-primary); font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+    .vm-tool-btn .material-symbols-rounded { font-size:20px; }
+    .vm-host[data-vm-merge="1"] #files-section-title, .vm-host[data-vm-merge="1"] #folder-section-label { display:none!important; }
+    .vm-host[data-vm-merge="1"] .vm-titlerow { justify-content:flex-end!important; }
+    .vm-host[data-vm-merge="1"] .vm-titlerow:not(:has(#select-all-container[style*="flex"])) { display:none!important; }
+    .file-info-area, .folder-card { min-width:0; }
+    .file-info-area * { overflow-wrap:anywhere; }
+    .vm-host[data-vm-on][data-vm="xl"] .file-card, .vm-host[data-vm-on][data-vm="xl"] .folder-card { font-size:clamp(13px,3.6vw,16px); }
+    .vm-host[data-vm-on][data-vm="large"] .file-card, .vm-host[data-vm-on][data-vm="large"] .folder-card { font-size:clamp(12px,3.2vw,14.5px); }
+    .vm-host[data-vm-on][data-vm="medium"] .file-card, .vm-host[data-vm-on][data-vm="medium"] .folder-card { font-size:clamp(11px,2.8vw,13px); }
+    .vm-host[data-vm-on][data-vm="small"] .file-card, .vm-host[data-vm-on][data-vm="small"] .folder-card { font-size:clamp(10px,2.5vw,12px); }
+    .vm-host[data-vm-on][data-vm="small"] .folder-meta, .vm-host[data-vm-on][data-vm="small"] .file-info-area > *:not(:first-child) { display:none!important; }
+    @media (max-width:420px) {
+        .vm-host[data-vm-on][data-vm="medium"] .folder-meta, .vm-host[data-vm-on][data-vm="medium"] .file-info-area > *:not(:first-child) { display:none!important; }
+        .vm-host[data-vm-on] .file-grid, .vm-host[data-vm-on] .folder-grid, .vm-host[data-vm-on][data-vm-merge="1"] { gap:8px; }
+        .bottom-nav-item span:last-child { font-size:10px; }
+        .vm-tool-btn { height:34px; padding:0 12px; }
+    }
+    @media (min-width:900px) { .vm-host[data-vm-on] .file-grid, .vm-host[data-vm-on] .folder-grid, .vm-host[data-vm-on][data-vm-merge="1"] { gap:16px; } }
+    .modal-content { max-width:min(560px,calc(100vw - 24px)); max-height:90vh; max-height:90dvh; overflow-y:auto; box-sizing:border-box; }
+    .search-bar input, .selection-toolbar { min-width:0; }
+    .selection-toolbar { flex-wrap:wrap; gap:6px; }
+    img, video, canvas { max-width:100%; }
+    html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+    #breadcrumb-nav, #shared-breadcrumb { flex-wrap:wrap; align-items:center; gap:8px; }
+    .owner-pill { height:36px; box-sizing:border-box; padding:0 12px 0 6px!important; font-size:13px!important; }
+    .crumb-dd { height:36px; box-sizing:border-box; padding:0 12px!important; font-size:13px!important; min-width:0; }
+    .shared-owner-label { min-height:36px; font-size:13px; }
+    `;
     Object.keys(VM_SIZES_).forEach(k => {
         const n = VM_SIZES_[k][2], sel = g => `.vm-host[data-vm-on][data-vm="${k}"]${g}`;
-        css += `${sel(' .folder-grid')}, ${sel(' .file-grid')}, ${sel('[data-vm-merge="1"]')} { ${cols(n)} }\n`;
+        css += `${sel(' .folder-grid')}, ${sel(' .file-grid')}, ${sel('[data-vm-merge="1"]')} { ${cols(n, k)} }\n`;
     });
     css += `
     .vm-host[data-vm-on][data-vm="small"] .file-card, .vm-host[data-vm-on][data-vm="small"] .folder-card { font-size:11.5px; }
@@ -7978,9 +8016,13 @@ function vmHomeHost_() {
     wrap.parentNode.insertBefore(host, wrap);
     host.appendChild(wrap); host.appendChild(titleRow); host.appendChild(list);
     titleRow.classList.add('vm-titlerow');
-    const b = document.createElement('button'); b.className = 'icon-btn vm-bar-btn'; b.id = 'vm-home-btn'; b.title = 'Tampilan';
-    b.innerHTML = '<span class="material-symbols-rounded">view_module</span>'; b.onclick = openViewPrefs_;
-    titleRow.insertBefore(b, titleRow.lastElementChild); // sebelum "Pilih Semua"
+    const sb = document.querySelector('main .search-bar');
+    if (sb) {
+        const row = document.createElement('div'); row.id = 'vm-home-btn'; row.className = 'vm-toolrow';
+        row.innerHTML = '<button type="button" class="vm-tool-btn"><span class="material-symbols-rounded">view_module</span><span>Tampilan</span></button>';
+        row.firstChild.onclick = openViewPrefs_;
+        sb.insertAdjacentElement('afterend', row);
+    }
     return host;
 }
 function vmApplyHost_(host, on, parts) {
@@ -8031,9 +8073,11 @@ function vmRefreshAll_() {
     } catch (e) {}
 }
 // nomor urut campuran dihitung ulang tiap kartu ditambahkan (render per-batch)
-new MutationObserver(() => {
+new MutationObserver(ms => {
+    if (!vmPrefs_.merge) return;
+    if (!ms.some(m => m.target.closest && m.target.closest('.vm-host'))) return;
     clearTimeout(vmObsT_);
-    vmObsT_ = setTimeout(() => { ['vm-host-home', 'shared-vm-host'].forEach(id => vmOrderMerged_(document.getElementById(id))); }, 60);
+    vmObsT_ = setTimeout(() => { ['vm-host-home', 'shared-vm-host'].forEach(id => vmOrderMerged_(document.getElementById(id))); }, 150);
 }).observe(document.body, { childList: true, subtree: true });
 let vmObsT_ = null;
 // penanda data kartu (dipakai untuk urutan campuran)
@@ -8049,7 +8093,7 @@ let vmObsT_ = null;
 
 // ---------- modal pengaturan ----------
 function openViewPrefs_() {
-    closeProfileModal();
+    closeProfileModal(); vmDraft_ = null;
     const old = document.getElementById('vm-modal'); if (old) old.remove();
     const m = document.createElement('div'); m.className = 'modal'; m.id = 'vm-modal'; m.style.display = 'flex';
     m.innerHTML = `<div class="modal-content" style="max-width:460px; width:calc(100% - 24px); max-height:90vh; display:flex; flex-direction:column;">
@@ -8058,10 +8102,15 @@ function openViewPrefs_() {
     m.addEventListener('pointerdown', e => { if (e.target === m) closeViewPrefs_(); });
     document.body.appendChild(m); vmSyncModal_();
 }
-function closeViewPrefs_() { const m = document.getElementById('vm-modal'); if (m) m.remove(); }
+function closeViewPrefs_() {
+    const d = vmDraft_; vmDraft_ = null;
+    const m = document.getElementById('vm-modal'); if (m) m.remove();
+    const z = o => JSON.stringify(Object.assign({}, o, { updated: 0 }));
+    if (d && z(d) !== z(vmPrefs_)) vmSet_(d, true);
+}
 function vmSyncModal_() {
     const body = document.getElementById('vm-body'); if (!body) return;
-    const p = vmPrefs_, btn = (grp, key, label, sub, on, dis) => `<button type="button" class="vm-opt ${on ? 'on' : ''}" ${dis ? 'disabled' : ''} onclick="vmSet_({${grp}:'${key}'})">${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
+    const p = vmDraft_ || vmPrefs_, btn = (grp, key, label, sub, on, dis) => `<button type="button" class="vm-opt ${on ? 'on' : ''}" ${dis ? 'disabled' : ''} onclick="vmDraftSet_({${grp}:'${key}'})">${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
     body.innerHTML = `
         <div class="vm-lbl">Ukuran tampilan</div>
         <div class="vm-opt-grid">${Object.keys(VM_SIZES_).map(k => btn('size', k, VM_SIZES_[k][0], VM_SIZES_[k][1], p.size === k)).join('')}</div>
@@ -8069,16 +8118,17 @@ function vmSyncModal_() {
         <div class="vm-opt-grid">${btn('merge', 'x', 'Dipisah', 'ada judul sendiri', !p.merge).replace("merge:'x'", 'merge:false')}${btn('merge', 'x', 'Digabung', 'seperti Google Drive', p.merge).replace("merge:'x'", 'merge:true')}</div>
         <div class="vm-lbl">Posisi folder</div>
         <div class="vm-opt-grid">${btn('folderPos', 'top', 'Di atas', '', p.folderPos === 'top')}${btn('folderPos', 'bottom', 'Di bawah', '', p.folderPos === 'bottom')}${btn('folderPos', 'mixed', 'Campur', p.merge ? 'ikut urutan' : 'saat digabung', p.folderPos === 'mixed', !p.merge)}</div>
-        <div class="vm-row"><span>Urutkan berdasarkan</span><span style="display:flex; gap:6px;"><select onchange="vmSet_({sortBy:this.value})">${Object.keys(VM_SORTS_).map(k => `<option value="${k}" ${p.sortBy === k ? 'selected' : ''}>${VM_SORTS_[k]}</option>`).join('')}</select>
-            <select onchange="vmSet_({sortDir:this.value})" ${p.sortBy === 'default' ? 'disabled' : ''}><option value="asc" ${p.sortDir === 'asc' ? 'selected' : ''}>${p.sortBy === 'date' ? 'Terlama' : p.sortBy === 'size' ? 'Terkecil' : 'A → Z'}</option><option value="desc" ${p.sortDir === 'desc' ? 'selected' : ''}>${p.sortBy === 'date' ? 'Terbaru' : p.sortBy === 'size' ? 'Terbesar' : 'Z → A'}</option></select></span></div>
-        <label class="vm-row" style="cursor:pointer;"><span>Sembunyikan ekstensi file</span><input type="checkbox" class="vm-sw" ${p.hideExt ? 'checked' : ''} onchange="vmSet_({hideExt:this.checked})"></label>
+        <div class="vm-row"><span>Urutkan berdasarkan</span><span style="display:flex; gap:6px;"><select onchange="vmDraftSet_({sortBy:this.value})">${Object.keys(VM_SORTS_).map(k => `<option value="${k}" ${p.sortBy === k ? 'selected' : ''}>${VM_SORTS_[k]}</option>`).join('')}</select>
+            <select onchange="vmDraftSet_({sortDir:this.value})"><option value="asc" ${p.sortDir === 'asc' ? 'selected' : ''}>${p.sortBy === 'date' ? 'Terlama' : p.sortBy === 'size' ? 'Terkecil' : 'A → Z'}</option><option value="desc" ${p.sortDir === 'desc' ? 'selected' : ''}>${p.sortBy === 'date' ? 'Terbaru' : p.sortBy === 'size' ? 'Terbesar' : 'Z → A'}</option></select></span></div>
+        <label class="vm-row" style="cursor:pointer;"><span>Sembunyikan ekstensi file</span><input type="checkbox" class="vm-sw" ${p.hideExt ? 'checked' : ''} onchange="vmDraftSet_({hideExt:this.checked})"></label>
         <div style="font-size:12px; color:var(--text-muted); margin:2px 0 12px;">Berlaku di Beranda dan halaman Dibagikan. Tersimpan di perangkat ini dan di akunmu (server), jadi ikut saat ganti HP atau perangkat.</div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button class="vm-opt" style="flex:1;" onclick="vmDownload_()">Unduh (.gwn)</button>
             <button class="vm-opt" style="flex:1;" onclick="document.getElementById('vm-file').click()">Muat (.gwn)</button>
-            <button class="vm-opt" style="flex:1;" onclick="vmSet_(Object.assign({}, VM_DEFAULT_))">Atur ulang</button>
+            <button class="vm-opt" style="flex:1;" onclick="vmDraftSet_(Object.assign({}, VM_DEFAULT_))">Atur ulang</button>
             <input type="file" id="vm-file" accept=".gwn,application/json" style="display:none;" onchange="vmImport_(this)">
-        </div>`;
+        </div>
+        <button type="button" class="vm-opt on" style="width:100%; margin-top:12px;" onclick="closeViewPrefs_()">Selesai</button>`;
 }
 function vmDownload_() {
     const data = JSON.stringify({ gwn: 1, type: 'view-prefs', exportedAt: new Date().toISOString(), prefs: vmPrefs_ }, null, 2);
