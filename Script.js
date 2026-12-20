@@ -930,6 +930,7 @@ function applyHeaderAvatar_() {
     const acc = accountsList.find(a => a.ownerId === currentOwnerId);
     document.querySelectorAll('[onclick*="openProfileModal"]').forEach(el => {
         if (el.dataset.origHtml === undefined) el.dataset.origHtml = el.innerHTML;
+        { const r = el.getBoundingClientRect(); if (r.width > 0 && Math.abs(r.width - r.height) < 6) el.classList.add('av-ring'); }
         const want = acc && acc.avatar ? 'img:' + acc.avatar.length : 'icon';
         if (el.dataset.avState === want) return;
         el.dataset.avState = want;
@@ -966,7 +967,6 @@ function openProfileModal() {
     pop.innerHTML = `
         <div class="pp-head">${avatarHTML_(cur, 52)}<div style="min-width:0; flex:1;"><div class="pp-name">${escapeHtml(cur.user)}</div><div class="pp-id">${idRowHTML_(cur.ownerId)}</div></div><button class="icon-btn" title="Edit profil" style="align-self:flex-start; margin:-4px -6px 0 0;" onclick="openProfileSettings_()"><span class="material-symbols-rounded" style="font-size:20px;">edit</span></button></div>
         ${row('settings', 'Pengaturan', 'openProfileSettings_()')}
-        ${row('view_module', 'Tampilan', 'openViewPrefs_()')}
         ${row('sync', 'Reload Data', 'closeProfileModal(); syncData();')}
         ${row('switch_account', 'Ganti Akun', 'toggleSwitchAccountList_()')}
         <div id="pp-switch-list" class="pp-sub" style="display:none;"></div>
@@ -7842,7 +7842,9 @@ if ('serviceWorker' in navigator) {
 // Ukuran kartu, sembunyikan ekstensi, gabung/pisah folder-berkas, posisi folder, urutan.
 // Disimpan lokal (per akun) + di server (per akun) dan bisa diekspor/diimpor sebagai berkas .gwn.
 const VM_DEFAULT_ = { v: 1, size: 'xl', hideExt: false, merge: false, folderPos: 'top', sortBy: 'default', sortDir: 'asc', updated: 0 };
-const VM_SIZES_ = { xl: ['Ekstra Besar', '1 kolom', 1], large: ['Besar', '2 kolom', 2], medium: ['Sedang', '3 kolom', 3], small: ['Kecil', '4 kolom', 4], list: ['Daftar', 'baris', 1] };
+const VM_SIZES_ = { xl: ['Ekstra Besar', '', 1], large: ['Besar', '', 2], medium: ['Sedang', '', 3], small: ['Kecil', '', 4], list: ['Daftar', '', 1] };
+const vmPhone_ = () => window.matchMedia('(max-width:600px)').matches;
+const vmEff_ = sz => (vmPhone_() && (sz === 'medium' || sz === 'small')) ? 'large' : sz;
 const VM_SORTS_ = { default: 'Bawaan', name: 'Nama', date: 'Tanggal', size: 'Ukuran', type: 'Tipe file' };
 let vmDraft_ = null;
 let vmPrefs_ = Object.assign({}, VM_DEFAULT_), vmOwner_ = '', vmSaveTimer_ = null, vmBusy_ = false;
@@ -7918,7 +7920,13 @@ async function vmEnsureOwner_() {
     .vm-host[data-vm-merge="1"] .folder-card, .vm-host[data-vm-merge="1"] .file-card { height:100%; box-sizing:border-box; }
     `;
     css += `
-    .vm-toolrow { display:flex; justify-content:flex-end; margin:0 0 10px; }
+    .vm-host { position:relative; }
+    .vm-host > #vm-home-btn { position:absolute; top:0; right:0; margin:0; z-index:3; display:flex; }
+    .vm-host[data-vm-merge="1"] > #vm-home-btn { right:auto; left:0; }
+    .vm-host[data-vm-on] #folder-section-label, .vm-host[data-vm-on] .vm-titlerow { min-height:36px; display:flex; align-items:center; }
+    .vm-host[data-vm-on][data-vm-merge="0"] .vm-titlerow { padding-right:128px; }
+    .vm-host[data-vm-on][data-vm-merge="1"] { padding-top:44px; }
+    .vm-host[data-vm-on][data-vm-merge="1"] .vm-titlerow { position:absolute; top:0; right:0; padding-right:0; }
     .vm-tool-btn { display:inline-flex; align-items:center; gap:6px; height:36px; padding:0 14px; border:1px solid var(--border-color); border-radius:999px; background:transparent; color:var(--text-primary); font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
     .vm-tool-btn .material-symbols-rounded { font-size:20px; }
     .vm-host[data-vm-merge="1"] #files-section-title, .vm-host[data-vm-merge="1"] #folder-section-label { display:none!important; }
@@ -7963,6 +7971,16 @@ async function vmEnsureOwner_() {
     .vm-host[data-vm-on][data-vm="list"] .file-card .file-info-area { flex:1; min-width:0; padding:0!important; }
     .vm-host[data-vm-on][data-vm="list"] .file-card .file-menu-btn, .vm-host[data-vm-on][data-vm="list"] .file-card > .icon-btn { position:absolute!important; top:50%!important; right:4px!important; transform:translateY(-50%)!important; }
     .vm-host[data-vm-on][data-vm="list"] .folder-card { padding-top:6px!important; padding-bottom:6px!important; }
+    .av-ring { padding:0!important; width:auto!important; height:auto!important; min-width:0!important; min-height:0!important; line-height:0!important; display:inline-flex!important; align-items:center; justify-content:center; border-radius:50%!important; border-width:2px!important; overflow:hidden; }
+    .vm-host[data-vm-on]:is([data-vm="large"],[data-vm="medium"],[data-vm="small"]) .folder-card { flex-direction:column!important; align-items:flex-start!important; gap:8px!important; position:relative; padding:12px!important; }
+    .vm-host[data-vm-on]:is([data-vm="large"],[data-vm="medium"],[data-vm="small"]) .folder-card > .icon-btn { position:absolute!important; top:6px; right:6px; margin:0!important; }
+    .vm-host[data-vm-on]:is([data-vm="large"],[data-vm="medium"],[data-vm="small"]) .folder-card .folder-info { width:100%; min-width:0; }
+    .vm-host[data-vm-on]:is([data-vm="large"],[data-vm="medium"],[data-vm="small"]) .folder-name, .vm-host[data-vm-on]:is([data-vm="large"],[data-vm="medium"],[data-vm="small"]) .file-title-text { white-space:normal!important; overflow:hidden!important; display:-webkit-box!important; -webkit-line-clamp:2; -webkit-box-orient:vertical; word-break:break-word; text-overflow:ellipsis; }
+    .vm-host[data-vm-on]:is([data-vm="large"],[data-vm="medium"],[data-vm="small"]) .folder-meta, .vm-host[data-vm-on]:is([data-vm="large"],[data-vm="medium"],[data-vm="small"]) .file-info-area > *:not(:first-child) { white-space:normal!important; overflow:visible!important; }
+    .vm-host[data-vm-on][data-vm="list"] .play-badge { width:22px!important; height:22px!important; }
+    .vm-host[data-vm-on][data-vm="list"] .play-badge .material-symbols-rounded { font-size:15px!important; }
+    .vm-host[data-vm-on]:is([data-vm="medium"],[data-vm="small"]) .play-badge { width:32px!important; height:32px!important; }
+    .vm-host[data-vm-on]:is([data-vm="medium"],[data-vm="small"]) .play-badge .material-symbols-rounded { font-size:20px!important; }
     #vm-modal .vm-opt-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:8px; margin:8px 0 14px; }
     #vm-modal .vm-opt { border:1.5px solid var(--border-color); border-radius:12px; padding:9px 6px; text-align:center; cursor:pointer; background:transparent; color:inherit; font-size:12.5px; font-weight:700; line-height:1.3; }
     #vm-modal .vm-opt small { display:block; font-weight:500; color:var(--text-muted); font-size:11px; }
@@ -8017,11 +8035,11 @@ function vmHomeHost_() {
     host.appendChild(wrap); host.appendChild(titleRow); host.appendChild(list);
     titleRow.classList.add('vm-titlerow');
     const sb = document.querySelector('main .search-bar');
-    if (sb) {
+    {
         const row = document.createElement('div'); row.id = 'vm-home-btn'; row.className = 'vm-toolrow';
         row.innerHTML = '<button type="button" class="vm-tool-btn"><span class="material-symbols-rounded">view_module</span><span>Tampilan</span></button>';
         row.firstChild.onclick = openViewPrefs_;
-        sb.insertAdjacentElement('afterend', row);
+        host.insertBefore(row, host.firstChild);
     }
     return host;
 }
@@ -8031,7 +8049,7 @@ function vmApplyHost_(host, on, parts) {
     const F = arr(parts.folders), T = arr(parts.tit), G = arr(parts.files);
     const put = list => list.forEach(el => { if (el.parentNode === host) host.appendChild(el); });
     if (on) {
-        host.setAttribute('data-vm-on', '1'); host.dataset.vm = p.size;
+        host.setAttribute('data-vm-on', '1'); host.dataset.vm = vmEff_(p.size);
         host.dataset.vmHideext = p.hideExt ? '1' : '0';
         host.dataset.vmMerge = p.merge ? '1' : '0';
         put((!p.merge && p.folderPos === 'bottom') ? T.concat(G, F) : F.concat(T, G)); // mode terpisah: folder atas/bawah
@@ -8113,7 +8131,7 @@ function vmSyncModal_() {
     const p = vmDraft_ || vmPrefs_, btn = (grp, key, label, sub, on, dis) => `<button type="button" class="vm-opt ${on ? 'on' : ''}" ${dis ? 'disabled' : ''} onclick="vmDraftSet_({${grp}:'${key}'})">${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
     body.innerHTML = `
         <div class="vm-lbl">Ukuran tampilan</div>
-        <div class="vm-opt-grid">${Object.keys(VM_SIZES_).map(k => btn('size', k, VM_SIZES_[k][0], VM_SIZES_[k][1], p.size === k)).join('')}</div>
+        <div class="vm-opt-grid">${Object.keys(VM_SIZES_).filter(k => !vmPhone_() || (k !== 'medium' && k !== 'small')).map(k => btn('size', k, VM_SIZES_[k][0], '', vmEff_(p.size) === k)).join('')}</div>
         <div class="vm-lbl">Folder &amp; berkas</div>
         <div class="vm-opt-grid">${btn('merge', 'x', 'Dipisah', 'ada judul sendiri', !p.merge).replace("merge:'x'", 'merge:false')}${btn('merge', 'x', 'Digabung', 'seperti Google Drive', p.merge).replace("merge:'x'", 'merge:true')}</div>
         <div class="vm-lbl">Posisi folder</div>
@@ -8171,7 +8189,7 @@ async function vmReadGwn_(item, ctx) {
 }
 function vmSummary_(p) {
     const pos = { top: 'Folder di atas', bottom: 'Folder di bawah', mixed: 'Folder & berkas campur' }[p.folderPos];
-    return [`${VM_SIZES_[p.size][0]} (${VM_SIZES_[p.size][1]})`, p.merge ? 'Folder & berkas digabung' : 'Folder & berkas dipisah', pos, `Urutan: ${VM_SORTS_[p.sortBy]}${p.sortBy !== 'default' ? (p.sortDir === 'desc' ? ' ↓' : ' ↑') : ''}`, p.hideExt ? 'Ekstensi disembunyikan' : 'Ekstensi tampil'];
+    return [`${VM_SIZES_[p.size][0]}`, p.merge ? 'Folder & berkas digabung' : 'Folder & berkas dipisah', pos, `Urutan: ${VM_SORTS_[p.sortBy]}${p.sortBy !== 'default' ? (p.sortDir === 'desc' ? ' ↓' : ' ↑') : ''}`, p.hideExt ? 'Ekstensi disembunyikan' : 'Ekstensi tampil'];
 }
 // klik "Terapkan Tampilan": langsung diterapkan ke akun yang sedang dipakai
 async function vmApplyGwnFile_(item, ctx, parsed) {
@@ -8207,3 +8225,5 @@ async function vmRenderGwnPreview_(c, item, ctx) {
     b.disabled = false; b.style.opacity = '1';
     b.onclick = async () => { b.disabled = true; const ok = await vmApplyGwnFile_(item, ctx, parsed); if (ok) closePreviewModal(); else b.disabled = false; };
 }
+
+try { window.matchMedia('(max-width:600px)').addEventListener('change', () => { try { vmApplyHome_(); vmApplyShared_(); } catch (e) {} }); } catch (e) {}
