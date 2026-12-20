@@ -5557,7 +5557,7 @@ let _suppressClickUntil_ = 0;
 })();
 function ownerPillHTML_(name, id) {
     const n = String(name || 'Pengguna');
-    return `<span class="owner-pill" data-owner-name="${escapeHtml(n)}" data-owner-id="${escapeHtml(id || '')}"><span class="owner-pill-av" data-av-uid="${escapeHtml(id || '')}"><span class="material-symbols-rounded">account_circle</span></span><span class="owner-pill-name">${escapeHtml(n)}</span></span>`;
+    return `<span class="owner-pill" data-owner-name="${escapeHtml(n)}" data-owner-id="${escapeHtml(id || '')}"><span class="owner-pill-av" data-av-uid="${escapeHtml(id || '')}"><span class="material-symbols-rounded">account_circle</span></span><span class="owner-pill-name mq"><span class="mq-in">${escapeHtml(n)}</span></span></span>`;
 }
 
 let sharedSearchQ_ = '';
@@ -5603,8 +5603,9 @@ function renderSharedBreadcrumb(res, subPath) {
     let html = `<span class="shared-owner-label" style="cursor:default;color:var(--text-muted);display:inline-flex;align-items:center;gap:6px;">Dibagikan oleh ${ownerPillHTML_(res.ownerName || 'Pengguna', res.ownerId)}</span>`;
     const curParts = (subPath || '').split('/').filter(Boolean);
     const rootPartsCount = Math.max(curParts.length - sharedPathSegments.length, 0);
-    if (curParts.length) html += `<span class="crumb-dd" onclick="toggleSharedTree_(event)"><span class="material-symbols-rounded" style="font-size:18px;">folder_open</span><span>Di dalam: <b>${escapeHtml(curParts[curParts.length - 1])}</b></span><span class="material-symbols-rounded" style="font-size:20px;">expand_more</span></span>`;
+    if (curParts.length) html += `<span class="crumb-dd" onclick="toggleSharedTree_(event)"><span class="material-symbols-rounded" style="font-size:18px;">folder_open</span><span class="mq"><b class="mq-in">${escapeHtml(curParts[curParts.length - 1])}</b></span><span class="material-symbols-rounded" style="font-size:20px;">expand_more</span></span>`;
     el.innerHTML = html;
+    mqSchedule_();
 }
 
 function enterSharedSubfolder(segmentName) {
@@ -8246,6 +8247,30 @@ try { window.matchMedia('(max-width:600px)').addEventListener('change', () => { 
     #toast-notification #toast-message { flex:1 1 auto; min-width:0; padding-top:4px; font-size:13.5px; line-height:1.4; font-weight:600; white-space:normal!important; word-break:break-word; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; color:inherit; }
     #toast-notification #toast-copy-btn { margin:2px 0 0 0!important; align-self:flex-start; }
     #toast-notification .toast-close { flex:0 0 auto; margin:0!important; color:var(--text-muted,#64748b)!important; }
+    `;
+    document.head.appendChild(st);
+})();
+
+function mqRun_() {
+    document.querySelectorAll('.mq').forEach(m => {
+        const i = m.firstElementChild; if (!i) return;
+        i.style.animation = 'none';
+        const d = Math.ceil(i.getBoundingClientRect().width - m.clientWidth);
+        if (d > 2) { i.style.setProperty('--mq-d', `-${d}px`); void i.offsetWidth; i.style.animation = `mq-slide ${Math.max(5, d / 22 + 4)}s ease-in-out infinite alternate`; }
+    });
+}
+let _mqT_ = null;
+function mqSchedule_() { clearTimeout(_mqT_); _mqT_ = setTimeout(() => requestAnimationFrame(mqRun_), 120); setTimeout(mqRun_, 700); }
+window.addEventListener('resize', mqSchedule_);
+(function injectMqStyle_() {
+    const st = document.createElement('style');
+    st.textContent = `
+    @keyframes mq-slide { 0%, 18% { transform:translateX(0); } 82%, 100% { transform:translateX(var(--mq-d, 0)); } }
+    .mq { display:block; overflow:hidden; white-space:nowrap; min-width:0; }
+    .mq-in { display:inline-block; will-change:transform; }
+    #shared-breadcrumb .owner-pill { min-width:0; max-width:100%; }
+    #shared-breadcrumb .owner-pill-name.mq { flex:0 1 auto; }
+    #shared-breadcrumb .shared-owner-label { max-width:48%; }
     `;
     document.head.appendChild(st);
 })();
