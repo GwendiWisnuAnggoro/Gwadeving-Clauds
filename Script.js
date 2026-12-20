@@ -194,13 +194,12 @@ function disableNativeZoom() {
     if (vp) vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
 }
 
-// url = URL deployment (berakhiran /exec). Baris dengan url kosong dilewati.
-// Jangan tulis email/password di sini, file ini bisa dibaca publik.
 const AKUN_GAS = [
     { akun: "akun1", url: "https://script.google.com/macros/s/AKfycbz5LG2qUtWPS1Uoa24imsgFvVcVxOu4ZGsjzSdI7622fR6q9l_MNE4mp72HNMNb4q8Cvw/exec" },
     { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
     { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
 ];
+
 const STORE_URL = String("https://gwadeving-store.gwendikawaitta.workers.dev").trim().replace(/\/+$/, ""); // isi URL Worker DI DALAM tanda kutip "", contoh https://gwadeving-store.xxx.workers.dev (garis miring di akhir otomatis dibuang)
 console.info('[Gwadeving] build v28 | STORE_URL =', STORE_URL);
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
@@ -584,7 +583,9 @@ function showConfirm(message, title = "Konfirmasi", onConfirm) {
 function closeConfirm() { document.getElementById('custom-confirm-modal').style.display = 'none'; confirmActionCallback = null; }
 document.getElementById('confirm-yes-btn').onclick = () => { if (confirmActionCallback) confirmActionCallback(); closeConfirm(); };
 
+let loadHideToken_ = 0;
 function showLoadingOverlay(text = "Memproses data...", showProgress = false, showCancel = false) {
+    loadHideToken_++;
     document.getElementById('loading-overlay-text').innerText = text;
     document.getElementById('loading-overlay-bar').style.width = '0%';
     document.getElementById('loading-overlay-percent').innerText = '0%';
@@ -597,13 +598,28 @@ function updateLoadingOverlay(percent, text) {
     document.getElementById('loading-overlay-bar').style.width = percent + '%';
     document.getElementById('loading-overlay-percent').innerText = percent + '%';
 }
-function hideLoadingOverlay() { document.getElementById('loading-overlay-modal').style.display = 'none'; }
+// Overlay baru hilang setelah render UI (yang dipanggil tepat setelah ini) benar-benar tampil di layar.
+function hideLoadingOverlay(now) {
+    const el = document.getElementById('loading-overlay-modal');
+    if (now === true) { loadHideToken_++; el.style.display = 'none'; return; }
+    const t = ++loadHideToken_;
+    let last = performance.now(); const start = last;
+    const mo = new MutationObserver(ms => { if (ms.some(m => !el.contains(m.target))) last = performance.now(); });
+    mo.observe(document.body, { childList: true, subtree: true, characterData: true });
+    const tick = () => {
+        if (t !== loadHideToken_) { mo.disconnect(); return; }
+        const n = performance.now();
+        if ((n - last >= 150 && n - start >= 50) || n - start > 2000) { mo.disconnect(); el.style.display = 'none'; }
+        else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+}
 
 function abortGlobalLoading() {
     sharedDownloadCancelled = true;
     if (globalAbortController) { globalAbortController.abort(); globalAbortController = null; }
     if (currentActiveXhr) { currentActiveXhr.abort(); currentActiveXhr = null; }
-    hideLoadingOverlay();
+    hideLoadingOverlay(true);
     showToast("Operasi dibatalkan oleh pengguna.", true);
 }
 
@@ -766,19 +782,51 @@ function avatarFor_(uid) {
     const c = avatarCache_[uid];
     return c ? c.a : undefined;
 }
+// Cache avatar HANYA hidup selama: (1) halaman shared terbuka, atau (2) hasil pencarian user di dialog bagikan tampil.
+// Begitu hasil pencarian ditutup (X) atau halaman shared ditinggalkan, cache dikosongkan.
+const avImgCache_ = new Map();
+function avScope_() {
+    const sv = document.getElementById('shared-view'), sr = document.getElementById('user-search-results'), sm = document.getElementById('share-modal');
+    const inShared = !!(pendingShareCode && sv && sv.style.display !== 'none');
+    const inSearch = !!(sr && sr.style.display === 'block' && sm && sm.style.display !== 'none');
+    return inShared || inSearch;
+}
+// Hanya avatar akun AKTIF yang selalu di-cache (ikut berganti saat pindah akun); selebihnya hanya selama scope aktif.
+function avIsOwn_(src) { const a = accountsList.find(x => x.ownerId === currentOwnerId); return !!(a && a.avatar && a.avatar === src); }
+function avCacheSweep_() {
+    if (!avImgCache_.size) return;
+    const inScope = avScope_();
+    // di luar scope: hanya avatar akun sendiri yang dipertahankan (foto lama yang sudah diganti ikut terbuang)
+    if (!inScope) avImgCache_.forEach((_, k) => { if (!avIsOwn_(k)) avImgCache_.delete(k); });
+}
+function avImg_(src, style) {
+    const keep = avScope_() || avIsOwn_(src);
+    let base = keep ? avImgCache_.get(src) : null;
+    if (!base) {
+        base = new Image(); base.alt = ''; base.decoding = 'sync'; base.src = src;
+        if (keep) avImgCache_.set(src, base);
+        if (avImgCache_.size > 60) avImgCache_.delete(avImgCache_.keys().next().value);
+    }
+    const c = base.cloneNode(false);
+    if (style) c.style.cssText = style;
+    return c;
+}
+function applyAvatars_() {
+    document.querySelectorAll('[data-av-uid]').forEach(el => {
+        const uid = el.getAttribute('data-av-uid'); if (!uid) return;
+        const a = avatarFor_(uid) || '';
+        const key = a ? 'i' + a.length + ':' + a.slice(40, 64) + a.slice(-24) : 'd';
+        if (el.dataset.avKey === key) return;
+        if (el.dataset.avDef === undefined) el.dataset.avDef = el.innerHTML;
+        el.dataset.avKey = key;
+        if (a) el.replaceChildren(avImg_(a)); else el.innerHTML = el.dataset.avDef;
+    });
+}
 async function hydrateAvatars_() {
     if (avatarBusy_) return;
     avatarBusy_ = true;
     try {
-        const apply = () => document.querySelectorAll('[data-av-uid]').forEach(el => {
-            const uid = el.getAttribute('data-av-uid'); if (!uid) return;
-            const a = avatarFor_(uid) || '';
-            const key = a ? 'i' + a.length : 'd';
-            if (el.dataset.avKey === key) return;
-            if (el.dataset.avDef === undefined) el.dataset.avDef = el.innerHTML;
-            el.dataset.avKey = key;
-            el.innerHTML = a ? `<img src="${a}" alt="">` : el.dataset.avDef;
-        });
+        const apply = applyAvatars_;
         apply();
         const need = new Set();
         document.querySelectorAll('[data-av-uid]').forEach(el => {
@@ -816,13 +864,14 @@ async function avatarTick_(force) {
             try { localStorage.setItem('gc_avatars', JSON.stringify(avatarCache_)); } catch (e) {}
             if (ownChanged) saveAccountsToStorage();
             applyHeaderAvatar_();
-            document.querySelectorAll('[data-av-uid]').forEach(el => { el.dataset.avKey = ''; });
+            applyAvatars_();
         }
     } catch (e) {} finally { avatarBusy_ = false; }
     hydrateAvatars_();
 }
 let _avLive_ = null;
-function avatarSoon_() { clearTimeout(_avLive_); _avLive_ = setTimeout(avatarTick_, 2500); }
+let _avLast_ = 0;
+function avatarSoon_() { if (Date.now() - _avLast_ < 30000) return; clearTimeout(_avLive_); _avLive_ = setTimeout(() => { _avLast_ = Date.now(); avatarTick_(); }, 2500); }
 setInterval(avatarTick_, 45000);
 window.addEventListener('focus', avatarSoon_);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) avatarSoon_(); });
@@ -830,7 +879,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) avat
     const st = document.createElement('style');
     st.textContent = `[data-av-uid] > img { width:100%; height:100%; border-radius:50%; object-fit:cover; display:block; } .user-avatar[data-av-uid] { overflow:hidden; }`;
     document.head.appendChild(st);
-    new MutationObserver(() => { clearTimeout(avatarTimer_); avatarTimer_ = setTimeout(hydrateAvatars_, 150); }).observe(document.documentElement, { childList: true, subtree: true });
+    new MutationObserver(() => { try { avCacheSweep_(); applyAvatars_(); applyHeaderAvatar_(); } catch (e) {} clearTimeout(avatarTimer_); avatarTimer_ = setTimeout(hydrateAvatars_, 150); }).observe(document.documentElement, { childList: true, subtree: true });
 })();
 // ===== Tampilan ID: bisa digeser kiri-kanan + tombol salin =====
 (function injectIdStyles_() {
@@ -882,9 +931,8 @@ function applyHeaderAvatar_() {
         const want = acc && acc.avatar ? 'img:' + acc.avatar.length : 'icon';
         if (el.dataset.avState === want) return;
         el.dataset.avState = want;
-        el.innerHTML = acc && acc.avatar
-            ? `<img src="${acc.avatar}" alt="" style="width:34px; height:34px; border-radius:50%; object-fit:cover; display:block;">`
-            : el.dataset.origHtml;
+        if (acc && acc.avatar) el.replaceChildren(avImg_(acc.avatar, 'width:34px; height:34px; border-radius:50%; object-fit:cover; display:block;'));
+        else el.innerHTML = el.dataset.origHtml;
     });
 }
 (function injectProfileStyles_() {
@@ -914,8 +962,10 @@ function openProfileModal() {
     const pop = document.createElement('div'); pop.id = 'profile-pop';
     const row = (icon, label, fn, cls) => `<div class="pp-row ${cls || ''}" onclick="${fn}"><span class="material-symbols-rounded" style="font-size:22px;">${icon}</span><span>${label}</span></div>`;
     pop.innerHTML = `
-        <div class="pp-head">${avatarHTML_(cur, 52)}<div style="min-width:0; flex:1;"><div class="pp-name">${escapeHtml(cur.user)}</div><div class="pp-id">${idRowHTML_(cur.ownerId)}</div></div></div>
+        <div class="pp-head">${avatarHTML_(cur, 52)}<div style="min-width:0; flex:1;"><div class="pp-name">${escapeHtml(cur.user)}</div><div class="pp-id">${idRowHTML_(cur.ownerId)}</div></div><button class="icon-btn" title="Edit profil" style="align-self:flex-start; margin:-4px -6px 0 0;" onclick="openProfileSettings_()"><span class="material-symbols-rounded" style="font-size:20px;">edit</span></button></div>
         ${row('settings', 'Pengaturan', 'openProfileSettings_()')}
+        ${row('view_module', 'Tampilan', 'openViewPrefs_()')}
+        ${row('sync', 'Reload Data', 'closeProfileModal(); syncData();')}
         ${row('switch_account', 'Ganti Akun', 'toggleSwitchAccountList_()')}
         <div id="pp-switch-list" class="pp-sub" style="display:none;"></div>
         ${row('person_add', 'Tambah Akun', 'addAnotherAccount()')}
@@ -1010,6 +1060,10 @@ function openPhotoCropper_(img, url) {
                 <img id="pc-img" src="${url}" alt="" draggable="false" style="position:absolute; left:0; top:0; max-width:none; pointer-events:none; user-select:none;">
             </div>
             <div style="font-size:12.5px; color:var(--text-muted); text-align:center;">Geser untuk mengatur posisi. Cubit atau gunakan slider untuk memperbesar.</div>
+            <div id="pc-bg-row" style="display:none; width:100%; flex-direction:column; gap:8px;">
+                <div style="font-size:12.5px; font-weight:700; color:var(--text-primary);">Warna latar (gambar transparan)</div>
+                <div id="pc-bg-sw" style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;"></div>
+            </div>
             <div style="display:flex; align-items:center; gap:10px; width:100%;">
                 <span class="material-symbols-rounded" style="font-size:20px; color:var(--text-muted);">zoom_out</span>
                 <input id="pc-zoom" type="range" min="1" max="4" step="0.01" value="1" style="flex:1; accent-color:var(--primary);">
@@ -1021,6 +1075,31 @@ function openPhotoCropper_(img, url) {
             </div>
         </div>`;
     document.body.appendChild(ov);
+    st.bg = '#ffffff';
+    (function bgPicker() {
+        let transparent = false;
+        try {
+            const t = document.createElement('canvas'); t.width = t.height = 48;
+            const tc = t.getContext('2d', { willReadFrequently: true }); tc.drawImage(img, 0, 0, 48, 48);
+            const d = tc.getImageData(0, 0, 48, 48).data;
+            for (let i = 3; i < d.length; i += 4) if (d[i] < 250) { transparent = true; break; }
+        } catch (e) {}
+        const row = document.getElementById('pc-bg-row'), sw = document.getElementById('pc-bg-sw'), stg = document.getElementById('pc-stage');
+        if (!transparent) { st.bg = ''; return; }
+        row.style.display = 'flex';
+        const paint = () => {
+            stg.style.background = st.bg || 'repeating-conic-gradient(#bbb 0% 25%, #eee 0% 50%) 50% / 16px 16px';
+            sw.querySelectorAll('[data-c]').forEach(b => { b.style.outline = (b.dataset.c === st.bg) ? '2px solid var(--primary)' : 'none'; });
+            const ci = document.getElementById('pc-bg-custom'); if (ci && st.bg) ci.value = st.bg;
+        };
+        const colors = ['#ffffff', '#000000', '#34d399', '#3b82f6', '#f59e0b', '#ef4444', '#a855f7'];
+        sw.innerHTML = '<button type="button" data-c="" title="Transparan" style="width:30px; height:30px; border-radius:50%; border:1px solid var(--border-color); cursor:pointer; background:repeating-conic-gradient(#bbb 0% 25%, #eee 0% 50%) 50% / 10px 10px;"></button>'
+            + colors.map(c => `<button type="button" data-c="${c}" title="${c}" style="width:30px; height:30px; border-radius:50%; border:1px solid var(--border-color); cursor:pointer; background:${c};"></button>`).join('')
+            + '<label title="Pilih warna sendiri" style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer;"><input id="pc-bg-custom" type="color" value="#ffffff" style="width:34px; height:30px; padding:0; border:none; background:none; cursor:pointer;">Lainnya</label>';
+        sw.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { st.bg = b.dataset.c; paint(); });
+        document.getElementById('pc-bg-custom').oninput = e => { st.bg = e.target.value; paint(); };
+        paint();
+    })();
     const stage = document.getElementById('pc-stage');
     const scale = () => st.s0 * st.zoom;
     const clamp = () => { const s = scale(); st.tx = Math.min(0, Math.max(S - st.w * s, st.tx)); st.ty = Math.min(0, Math.max(S - st.h * s, st.ty)); };
@@ -1060,7 +1139,9 @@ function applyPhotoCrop_() {
     let out = '';
     for (const size of [96, 80, 64, 48]) {
         const cv = document.createElement('canvas'); cv.width = cv.height = size;
-        cv.getContext('2d').drawImage(st.img, sx, sy, sw, sw, 0, 0, size, size);
+        const cx2 = cv.getContext('2d');
+        if (st.bg) { cx2.fillStyle = st.bg; cx2.fillRect(0, 0, size, size); }
+        cx2.drawImage(st.img, sx, sy, sw, sw, 0, 0, size, size);
         for (const q of [0.7, 0.55, 0.4, 0.3]) {
             let d = cv.toDataURL('image/webp', q);
             if (!d.startsWith('data:image/webp')) d = cv.toDataURL('image/jpeg', q);
@@ -1142,6 +1223,7 @@ async function switchAccount(acc) {
     } catch (e) {
         showToast('Gagal berpindah akun: ' + e.message, true);
     } finally {
+        try { avCacheSweep_(); } catch (e) {}
         if (token === accountSwitchToken) hideLoadingOverlay();
     }
 }
@@ -1393,7 +1475,7 @@ async function bacaWorker_(action, p) {
         if (action === 'get_shared_with_me') return { success: true, items: keSaya };
         if (action === 'read_db') return { success: true, data: tabel };
         const milik = (t, col) => tabel[t].filter(r => r[col] === p.ownerId);
-        const file = r => ({ id: r[0], name: r[1], originalName: r[2], format: r[3], folder: r[4], size: Number(r[5]) || 0, thumbId: r[6] });
+        const file = r => ({ id: r[0], name: r[1], originalName: r[2], format: r[3], folder: r[4], size: Number(r[5]) || 0, thumbId: r[6], up: upOfRow_(r) });
         if (action === 'get_chunks') {
             const row = milik('DB_01', 8).concat(milik('DB_02', 9)).find(r => r[0] === p.fileId);
             return row ? { success: true, data: JSON.parse(row[7]) } : null;
@@ -1401,7 +1483,7 @@ async function bacaWorker_(action, p) {
         return { success: true, data: {
             active: milik('DB_01', 8).map(file),
             trash: milik('DB_02', 9).map(r => ({ ...file(r), expire: r[8] })),
-            folders: milik('DB_03', 1).map(r => ({ path: r[0], owner: p.ownerId, id: r[3] }))
+            folders: milik('DB_03', 1).map(r => ({ path: r[0], owner: p.ownerId, id: r[3], created: r[2] || '' }))
         } };
     } catch (e) { return null; }
 }
@@ -1614,7 +1696,7 @@ function buildStateArrayFromRaw(raw, ownerId) {
     for (const row of raw.fileRows) {
         if (String(row[8]) === String(ownerId)) {
             const sInfo = getEffectiveShare(row[0], row[4], true);
-            activeMap.set(row[0], { id: row[0], name: row[1], originalName: row[2], format: row[3], folder: row[4], size: row[5], thumbId: row[6], shareInfo: sInfo });
+            activeMap.set(row[0], { id: row[0], name: row[1], originalName: row[2], format: row[3], folder: row[4], size: row[5], thumbId: row[6], up: upOfRow_(row), shareInfo: sInfo });
         }
     }
 
@@ -1716,6 +1798,7 @@ function formatBytes(bytes) {
 function getFileIcon(format) {
     const ext = (format || '').toLowerCase();
     if (ext === 'sys_folder') return 'folder';
+    if (ext === 'gwn') return 'view_module';
     if (['mp4', 'mkv', 'webm', 'mov'].includes(ext)) return 'movie';
     if (['jpg', 'png', 'jpeg', 'webp', 'gif', 'svg', 'cr2', 'nef', 'arw', 'dng', 'raw', 'rw2', 'orf', 'pef', 'srw'].includes(ext)) return 'image';
     if (['mp3', 'wav', 'ogg', 'm4a'].includes(ext)) return 'audiotrack';
@@ -2015,6 +2098,7 @@ function renderInBatches_(container, items, buildItemFn, emptyHTML, minInitialCo
     }
 }
 
+function upOfRow_(r) { const m = String(r && r[7] || '').match(/"up":"([^"]+)"/); return m ? m[1] : ''; }
 function renderUI() {
     try { applyHeaderAvatar_(); } catch (e) {}
     const titleEl = document.getElementById('view-title');
@@ -2060,6 +2144,7 @@ function renderUI() {
     if (currentTab === 'shared') renderSharedWithMeMain(q);
     updateSelectionToolbar();
     updateFabForPaste();
+    try { vmApplyHome_(); vmEnsureOwner_(); } catch (e) {}
 }
 
 function renderFoldersAndFiles(filterText = '') {
@@ -2067,6 +2152,7 @@ function renderFoldersAndFiles(filterText = '') {
     let subFolders = getDirectSubFoldersAndFiles();
 
     if (filterText) subFolders = subFolders.filter(fp => fp.split('/').pop().toLowerCase().includes(filterText.toLowerCase()));
+    subFolders = vmSortFolders_(subFolders.slice(), false);
 
     if (subFolders.length === 0) { document.getElementById('folder-container-wrapper').style.display = 'none'; folderList.innerHTML = ''; }
     else {
@@ -2185,6 +2271,7 @@ function renderFiles(filterText = '', mode = 'home') {
 
     data = Array.from(new Map(data.map(f => [String(f.id), f])).values());
     if (filterText) data = data.filter(f => f.name.toLowerCase().includes(filterText.toLowerCase()));
+    if (mode === 'home') data = vmSortFiles_(data.slice());
 
     const selectAllCbContainer = document.getElementById('select-all-container');
     const selectAllCb = document.getElementById('select-all-cb');
@@ -2608,9 +2695,9 @@ async function executeMove(targetFolder) {
         }
     } catch (e) { showToast("Terjadi kendala saat memindahkan.", true); }
 
-    hideLoadingOverlay();
     await syncData();
     renderUI();
+    hideLoadingOverlay();
 }
 
 function updateFabForPaste() {
@@ -2728,9 +2815,9 @@ async function moveClipboardHere_(items, targetFolder) {
     } finally {
         clipboardItem = null;
         updateFabForPaste();
-        hideLoadingOverlay(); renderUI();
+        await syncData(); renderUI();
+        hideLoadingOverlay();
         showToast(failed ? `${done} item dipindahkan, ${failed} gagal / sudah di folder ini.` : `${done} item berhasil dipindahkan.`, failed > 0);
-        await syncData();
     }
 }
 
@@ -2738,7 +2825,7 @@ async function pasteClipboardHere() {
     if (!clipboardItem) return;
     const targetFolder = (currentTab === 'home') ? currentPath : '';
     const items = clipboardItem.type === 'multi' ? clipboardItem.items : [clipboardItem];
-    if (clipboardItem.src === 'shared') return pasteSharedClipHere_(targetFolder);
+    if (clipboardItem.src === 'shared') return pasteSharedClipHere_(targetFolder, false);
     if (clipboardItem.mode === 'cut') return moveClipboardHere_(items, targetFolder);
     showLoadingOverlay(`Menyalin ${items.length} item...`, true, false);
     let done=0, failed=0;
@@ -2760,9 +2847,9 @@ async function pasteClipboardHere() {
     } finally {
         clipboardItem = null;
         updateFabForPaste();
-        hideLoadingOverlay(); renderUI();
+        await syncData(); renderUI();
+        hideLoadingOverlay();
         showToast(failed?`${done} item berhasil ditempel, ${failed} gagal.`:`${done} item berhasil ditempel.`,failed>0);
-        await syncData();
     }
 }
 
@@ -2799,12 +2886,11 @@ async function createFolder() {
     const fullPath = currentPath ? `${currentPath}/${folderName}` : folderName;
     closeCreateFolderModal(); showLoadingOverlay("Membuat folder...", false, false);
     const res = await callGasAPI('create_folder', { folderPath: fullPath, ownerId: currentOwnerId });
-    hideLoadingOverlay();
     if (res && res.success !== false) {
         if (!stateArray.folders) stateArray.folders = [];
         stateArray.folders.push({ path: fullPath, owner: currentOwnerId });
-        input.value = ''; renderUI(); showToast("Folder dibuat!", false);
-    } else { showToast((res && res.message) || "Gagal membuat folder.", true); }
+        input.value = ''; renderUI(); hideLoadingOverlay(); showToast("Folder dibuat!", false);
+    } else { hideLoadingOverlay(); showToast((res && res.message) || "Gagal membuat folder.", true); }
 }
 
 function confirmDeleteFolder() {
@@ -2843,6 +2929,7 @@ function openFileMenu(e, fileId) {
     let html = '';
 
     if (currentTab !== 'trash') {
+        if (ext === 'gwn') html += `<div class="action-menu-item" onclick="vmApplyGwnFromMenu_('own')" style="color:var(--primary);"><span class="material-symbols-rounded" style="color:var(--primary);">view_module</span> Terapkan Tampilan</div><hr style="border: 0; border-top: 1px solid var(--border-color); margin: 6px 0;">`;
         html += `
             <div class="action-menu-item" onclick="openShareModal('file')"><span class="material-symbols-rounded">share</span> Bagikan</div>
             
@@ -3175,16 +3262,17 @@ async function executeRenameFile() {
     }
     updateLoadingOverlay(0, "Memverifikasi data...");
     const v = await verifyOwnerData_(d => d.active.some(f => f.id === fileId && f.name === newName));
-    hideLoadingOverlay();
     if (v.ok) {
         stateArray = v.data;
         markRecentWrite(currentOwnerId);
         lastDataSignature = JSON.stringify(stateArray);
         renderUI();
+        hideLoadingOverlay();
         showToast("Nama file berhasil diganti!", false);
     } else {
         if (v.data) { stateArray = v.data; lastDataSignature = JSON.stringify(stateArray); }
         renderUI();
+        hideLoadingOverlay();
         showToast("Gagal mengganti nama file: perubahan tidak terbaca di server. Silakan coba lagi.", true);
     }
 }
@@ -3570,7 +3658,7 @@ async function executeSharedCreateFolder() {
     closeSharedCreateFolderModal();
     showLoadingOverlay("Membuat folder...", false, false);
     const res = await callGasAPI('shared_create_folder', { folderPath: newPath, shareId: pendingShareCode, viewerUid: sharedViewerUid });
-    hideLoadingOverlay();
+    setTimeout(hideLoadingOverlay, 0); // render di bawah ini sinkron; overlay menunggu DOM tenang
     if (res && res.success) {
         if (!sharedContentsCache.subfolders.includes(newPath)) sharedContentsCache.subfolders.push(newPath);
         showToast("Folder berhasil dibuat.", false);
@@ -4467,7 +4555,7 @@ async function openShareModal(itemType) {
 
     renderShareModalState();
 }
-function closeShareModal() { document.getElementById('share-modal').style.display = 'none'; document.getElementById('user-search-results').style.display = 'none'; }
+function closeShareModal() { document.getElementById('share-modal').style.display = 'none'; document.getElementById('user-search-results').style.display = 'none'; avCacheSweep_(); }
 
 function selectPrivacy(privacy) {
     shareCtx.privacy = privacy;
@@ -5190,7 +5278,7 @@ function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevS
         if (String(r[8] || '').trim() === ownerId && fileFolder.toLowerCase() === resolvedPath.toLowerCase()) {
             const a = sharedEffectiveFileAccess_(accessIdx, rootPath, role, String(r[0]), resolvedPath, viewerUid);
             if (!a.ok) return;
-            contents.files.push({ id: String(r[0]), name: String(r[1]), originalName: String(r[2]), format: String(r[3]), folder: r[4], size: r[5], thumbId: r[6] });
+            contents.files.push({ id: String(r[0]), name: String(r[1]), originalName: String(r[2]), format: String(r[3]), folder: r[4], size: r[5], thumbId: r[6], up: upOfRow_(r) });
             fileRoles[String(r[0])] = a.role;
         }
     });
@@ -5223,7 +5311,7 @@ function resolveSharedViewFromRaw(raw, shareCode, viewerUid, pathSegments, prevS
                     const fl = ff.toLowerCase();
                     if (fl !== here_ && !fl.startsWith(base_)) return;
                     if (!sharedEffectiveFileAccess_(accessIdx, rootPath, role, String(r[0]), ff, viewerUid).ok) return;
-                    files.push({ id: String(r[0]), name: String(r[1]), originalName: String(r[2]), format: String(r[3]), folder: r[4], size: r[5], thumbId: r[6], _nested: fl !== here_, _where: ff });
+                    files.push({ id: String(r[0]), name: String(r[1]), originalName: String(r[2]), format: String(r[3]), folder: r[4], size: r[5], thumbId: r[6], up: upOfRow_(r), _nested: fl !== here_, _where: ff });
                 });
                 return { folders, files };
             }
@@ -5863,6 +5951,7 @@ async function renderSharedFolderBody(res, shareId, viewerUid, subPath) {
     body.innerHTML = `
         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; gap:12px; flex-wrap:wrap;">
             <h2 class="nm-scroll" title="${escapeHtml(res.item.name)}" style="font-size:22px; font-weight:800; flex:1 1 180px;">${escapeHtml(res.item.name)}</h2>
+            <button class="icon-btn" title="Tampilan" onclick="openViewPrefs_()"><span class="material-symbols-rounded">view_module</span></button>
             <label id="shared-select-all-container" style="display:none; align-items:center; gap:6px; font-size:12.5px; font-weight:600; cursor:pointer; color:var(--primary);">
                 <input type="checkbox" id="shared-select-all-cb" onchange="toggleSelectAllShared(this)" style="width:16px; height:16px; accent-color:var(--primary);">Pilih Semua
             </label>
@@ -5878,10 +5967,12 @@ async function renderSharedFolderBody(res, shareId, viewerUid, subPath) {
             </div>
             <button class="icon-btn" onclick="downloadSharedSelectedBulk()" title="Download Terpilih"><span class="material-symbols-rounded">download</span></button>
         </div>
+        <div class="vm-host" id="shared-vm-host">
         <div id="shared-folder-label" style="font-size:13px; font-weight:800; color:var(--text-muted); margin:0 0 10px;">Folder</div>
         <div class="folder-grid" id="shared-folder-grid" style="margin-bottom:24px;"></div>
         <div id="shared-file-label" style="font-size:13px; font-weight:800; color:var(--text-muted); margin:0 0 10px;">Berkas</div>
         <div class="file-grid" id="shared-file-grid"></div>
+        </div>
         <div id="shared-search-empty" style="display:none; text-align:center; padding:50px 20px; color:var(--text-muted); font-size:14px;">Tidak ditemukan.</div>`;
     setTimeout(() => filterSharedCards_(sharedSearchQ_), 0);
 
@@ -5903,6 +5994,12 @@ function enterSharedPathRel_(relPath) {
     navigateSharedTo();
 }
 function renderSharedGrids_(subfolders, files, searchMode) {
+    sharedLastArgs_ = [subfolders, files, searchMode];
+    try { vmEnsureOwner_(); } catch (e) {}
+    renderSharedGridsRaw_(vmSortFolders_((subfolders || []).slice(), true), vmSortFiles_((files || []).slice()), searchMode);
+    vmApplyShared_();
+}
+function renderSharedGridsRaw_(subfolders, files, searchMode) {
     const { shareId, viewerUid, suppressEntranceAnim } = sharedGridCtx_;
     const folderGrid = document.getElementById('shared-folder-grid');
     const fileGrid = document.getElementById('shared-file-grid');
@@ -5914,6 +6011,7 @@ function renderSharedGrids_(subfolders, files, searchMode) {
         const safePath = jsStr(sf);
         const isSelected = sharedSelectedFolderPaths.has(sf);
         const card = document.createElement('div'); card.className = `folder-card ${isSelected ? 'selected' : ''} ${sharedIsSelecting ? 'selecting' : ''}`;
+        card.dataset.vmN = sf.split('/').pop(); card.dataset.vmD = ''; card.dataset.vmS = 0; card.dataset.vmE = '';
         card.innerHTML = `
             <input type="checkbox" class="folder-checkbox" ${isSelected ? 'checked' : ''} onchange="toggleSharedFolderSelect(event,'${safePath}', this)">
             <div class="folder-icon-box"><span class="material-symbols-rounded">folder</span></div>
@@ -5938,6 +6036,7 @@ function renderSharedGrids_(subfolders, files, searchMode) {
         let displayFilename = f.name + (ext ? '.' + ext : '');
         const isSelected = sharedSelectedIds.has(f.id);
         const card = document.createElement('div'); card.className = `file-card ${isSelected ? 'selected' : ''} ${sharedIsSelecting ? 'selecting' : ''}`;
+        card.dataset.vmN = f.name || ''; card.dataset.vmD = f.up || ''; card.dataset.vmS = f.size || 0; card.dataset.vmE = ext;
         card.innerHTML = `
             <input type="checkbox" class="file-checkbox" ${isSelected ? 'checked' : ''} onchange="toggleSharedSelect(event,'${f.id}', this)">
             <button class="icon-btn file-menu-btn" onclick="openSharedFileMenu(event, '${f.id}')"><span class="material-symbols-rounded" style="font-size:20px;">more_vert</span></button>
@@ -6040,9 +6139,12 @@ function openSharedFileMenu(e, fileId) {
     } else {
         copyLinkHTML = COPY_LINK_ITEM_HTML_("copySharedDeepLink('file')");
     }
+    const gwnItemHTML = (item.format || '').toLowerCase() === 'gwn' ? `<div class="action-menu-item" onclick="vmApplyGwnFromMenu_('shared')" style="color:var(--primary);"><span class="material-symbols-rounded" style="color:var(--primary);">view_module</span> Terapkan Tampilan</div><hr style="border: 0; border-top: 1px solid var(--border-color); margin: 6px 0;">` : '';
     document.getElementById('file-opt-container').innerHTML = `
+        ${gwnItemHTML}
         <div class="action-menu-item" onclick="openSharedFileInfoFromMenu()"><span class="material-symbols-rounded">info</span> Detail Berkas</div>
         <div class="action-menu-item" onclick="downloadSharedFileFromMenu()"><span class="material-symbols-rounded">download</span> Download Berkas</div>
+        ${sharedCanCopy_() ? `<div class="action-menu-item" onclick="sharedCopyFromMenu_('file')"><span class="material-symbols-rounded">content_copy</span> Salin</div>` : ''}
         ${copyLinkHTML}
         ${editItemsHTML}
     `;
@@ -6077,13 +6179,13 @@ async function sharedRenameFileFromMenu() {
     updateLoadingOverlay(0, "Memverifikasi data...");
     const v = await verifySharedData_(pendingShareCode, sharedViewerUid, folderAtStart || null,
         r => r.item && r.item.contents && (r.item.contents.files || []).some(f => String(f.id) === String(item.id) && f.name === trimmed));
-    hideLoadingOverlay();
     if (v.ok) {
         markRecentWrite(pendingShareCode);
         item.name = trimmed;
+        if (sharedInSearch_) await navigateSharedTo(); else renderSharedFolderBody(pendingShareResolved, pendingShareCode, sharedViewerUid, sharedCurrentPath);
+        hideLoadingOverlay();
         showToast("Nama berhasil diubah.", false);
-        if (sharedInSearch_) navigateSharedTo(); else renderSharedFolderBody(pendingShareResolved, pendingShareCode, sharedViewerUid, sharedCurrentPath);
-    } else { showToast("Gagal mengubah nama: perubahan tidak terbaca di server. Silakan coba lagi.", true); }
+    } else { hideLoadingOverlay(); showToast("Gagal mengubah nama: perubahan tidak terbaca di server. Silakan coba lagi.", true); }
 }
 function sharedDeleteFileFromMenu() {
     closeFileOptions();
@@ -6092,12 +6194,12 @@ function sharedDeleteFileFromMenu() {
     showConfirm("Pindahkan berkas ini ke tempat sampah pemilik?", "Hapus Berkas", async () => {
         showLoadingOverlay("Menghapus berkas...", false, false);
         const res = await callGasAPI('shared_delete_file', { fileId: item.id, shareId: pendingShareCode, viewerUid: sharedViewerUid });
-        hideLoadingOverlay();
         if (res && res.success) {
             sharedContentsCache.files = (sharedContentsCache.files || []).filter(f => f.id !== item.id);
+            if (sharedInSearch_) await navigateSharedTo(); else renderSharedFolderBody(pendingShareResolved, pendingShareCode, sharedViewerUid, sharedCurrentPath);
+            hideLoadingOverlay();
             showToast("Berkas dipindahkan ke sampah.", false);
-            if (sharedInSearch_) navigateSharedTo(); else renderSharedFolderBody(pendingShareResolved, pendingShareCode, sharedViewerUid, sharedCurrentPath);
-        } else { showToast((res && res.message) || "Gagal menghapus berkas.", true); }
+        } else { hideLoadingOverlay(); showToast((res && res.message) || "Gagal menghapus berkas.", true); }
     });
 }
 function openSharedFileInfoFromMenu() {
@@ -6164,6 +6266,7 @@ function openSharedFolderMenu(e, folderPath) {
     document.getElementById('file-opt-container').innerHTML = `
         <div class="action-menu-item" onclick="openSharedFolderInfoFromMenu()"><span class="material-symbols-rounded">info</span> Informasi</div>
         <div class="action-menu-item" onclick="downloadSharedFolderFromMenu()"><span class="material-symbols-rounded">folder_zip</span> Download sebagai ZIP</div>
+        ${sharedCanCopy_() ? `<div class="action-menu-item" onclick="sharedCopyFromMenu_('folder')"><span class="material-symbols-rounded">content_copy</span> Salin</div>` : ''}
         ${copyLinkHTML}
         ${editItemsHTML}
     `;
@@ -6177,7 +6280,7 @@ function openSharedListOptions_(e, shareId) {
     document.getElementById('opt-folder-title').title = it.itemName;
     document.getElementById('folder-opt-container').innerHTML = `
         <div class="action-menu-item" onclick="copySharedListLink_('${jsStr(shareId)}')"><span class="material-symbols-rounded">link</span> Salin Link</div>
-        <div class="action-menu-item" onclick="copySharedListItem_('${jsStr(shareId)}')"><span class="material-symbols-rounded">content_copy</span> Salin</div>
+        ${it.role === 'edit' ? `<div class="action-menu-item" onclick="copySharedListItem_('${jsStr(shareId)}')"><span class="material-symbols-rounded">content_copy</span> Salin</div>` : ''}
         <div class="action-menu-item" onclick="showSharedListProps_('${jsStr(shareId)}')"><span class="material-symbols-rounded">info</span> Properti</div>
     `;
     document.getElementById('folder-options-modal').style.display = 'flex';
@@ -6193,6 +6296,7 @@ function copySharedListLink_(shareId) {
 function copySharedListItem_(shareId) {
     closeFolderOptions();
     const it = (sharedWithMeItems || []).find(x => x.shareId === shareId); if (!it) return;
+    if (it.role !== 'edit') return showToast("Salin hanya bisa jika kamu punya akses edit.", true);
     const entry = it.itemType === 'folder' ? { type: 'folder', path: it.itemId } : { type: 'file', id: it.itemId };
     clipboardItem = Object.assign({ src: 'shared', shareId, label: it.itemName, mode: 'copy', items: [entry] }, entry);
     updateFabForPaste();
@@ -6218,15 +6322,46 @@ async function showSharedListProps_(shareId) {
     const ex = document.getElementById('shared-props-extra');
     if (ex) ex.outerHTML = extra || `<div style="padding:10px 4px; color:var(--text-muted); font-size:13px;">Isi folder tidak bisa dihitung sekarang.</div>`;
 }
-async function pasteSharedClipHere_(targetFolder) {
+function sharedCanCopy_() {
+    return !!(sharedUploadFabRole === 'edit' && (sharedViewerUid || currentOwnerId) && pendingShareCode && !sharedStandalone_);
+}
+function sharedCopyFromMenu_(kind) {
+    closeFileOptions();
+    if (!sharedCanCopy_()) return showToast("Salin hanya bisa jika kamu login dan punya akses edit.", true);
+    let entry, label;
+    if (kind === 'file') {
+        const it = sharedMenuTargetFile; if (!it) return;
+        entry = { type: 'file', id: it.id }; label = it.name + (it.format ? '.' + it.format : '');
+    } else {
+        const p = sharedMenuTargetFolderPath; if (!p) return;
+        entry = { type: 'folder', path: p }; label = p.split('/').pop();
+    }
+    clipboardItem = Object.assign({ src: 'shared', shareId: pendingShareCode, label, mode: 'copy', items: [entry] }, entry);
+    updateFabForPaste(); updateSharedPasteFab_();
+    showToast(`"${label}" disalin. Pilih Tempel di sini atau Salin ke Drive-mu.`, false);
+}
+async function pasteSharedClipHere_(targetFolder, fromSharedPage) {
     const c = clipboardItem; if (!c) return;
-    showLoadingOverlay("Menyalin ke drive Anda...", false, false);
+    const uid = sharedViewerUid || currentOwnerId;
+    showLoadingOverlay("Memproses...", false, false);
     let res = null;
-    try { res = await callGasAPI('shared_copy_out', { shareId: c.shareId, viewerUid: currentOwnerId, targetParent: targetFolder, items: c.items || [] }); }
-    finally { hideLoadingOverlay(); }
-    if (!res || res.success === false) return showToast((res && res.message) || "Gagal menyalin. Kamu mungkin tidak punya akses lagi.", true);
-    showToast(`${res.done || 0} item disalin ke drive Anda.`, false);
-    await syncData(); renderUI();
+    try { res = await callGasAPI('shared_copy_out', { shareId: c.shareId, viewerUid: uid, targetParent: targetFolder || '', items: c.items || [] }); }
+    catch (e) { res = null; }
+    if (!res || res.success === false || !(res.done > 0)) {
+        hideLoadingOverlay();
+        return showToast((res && res.message) || "Gagal menyalin ke drive Anda. Pastikan kamu masih punya akses edit.", true);
+    }
+    clipboardItem = null; // tombol tempel hilang
+    try { markRecentWrite(c.shareId); } catch (e) {}
+    if (fromSharedPage) {
+        await navigateSharedTo();            // kembali ke halaman & folder shared yang sama
+        updateSharedPasteFab_();
+    } else {
+        await syncData(); renderUI();
+        updateFabForPaste();                 // FAB kembali jadi tombol +
+    }
+    hideLoadingOverlay();
+    showToast(`${res.done || 0} item berhasil disalin ke drive Anda.`, false);
 }
 function updateSharedPasteFab_() {
     let fab = document.getElementById('shared-paste-fab');
@@ -6234,10 +6369,42 @@ function updateSharedPasteFab_() {
     const c = _clip_;
     const bodyEl = document.getElementById('shared-body');
     const active = !!(bodyEl && bodyEl.offsetParent !== null && pendingShareCode && sharedGridCtx_ && !sharedStandalone_);
-    if (!active || !c || (c.src && c.src !== 'own')) { if (fab) fab.style.display = 'none'; return; }
-    if (!fab) { fab = document.createElement('button'); fab.id = 'shared-paste-fab'; fab.onclick = pasteIntoShared_; document.body.appendChild(fab); }
-    fab.style.cssText = `position:fixed; right:20px; bottom:calc(var(--bottom-nav-height, 0px) + ${sharedUploadFabRole === 'edit' ? 88 : 16}px); z-index:1400; display:flex; align-items:center; gap:8px; padding:13px 18px; border:none; border-radius:999px; background:var(--primary); color:#fff; font-weight:700; font-size:14.5px; cursor:pointer;`;
-    fab.innerHTML = `<span class="material-symbols-rounded" style="font-size:22px;">${c.mode === 'cut' ? 'content_cut' : 'content_paste'}</span><span>${c.mode === 'cut' ? 'Pindah ke sini' : 'Tempel di sini'}</span>`;
+    const isSharedClip = !!(c && c.src === 'shared');
+    if (!active || !c || (c.src && c.src !== 'own' && !isSharedClip) || (isSharedClip && !(sharedViewerUid || currentOwnerId))) { if (fab) fab.style.display = 'none'; return; }
+    if (!fab) { fab = document.createElement('div'); fab.id = 'shared-paste-fab'; document.body.appendChild(fab); }
+    const btn = 'display:flex; align-items:center; gap:8px; padding:13px 18px; border:none; border-radius:999px; background:var(--primary); color:#fff; font-weight:700; font-size:14.5px; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.25);';
+    fab.style.cssText = `position:fixed; right:20px; bottom:calc(var(--bottom-nav-height, 0px) + ${sharedUploadFabRole === 'edit' ? 88 : 16}px); z-index:1400; display:flex; flex-direction:column; align-items:flex-end; gap:10px;`;
+    if (isSharedClip) {
+        const canHere = sharedUploadFabRole === 'edit';
+        fab.innerHTML = `
+            ${canHere ? `<button type="button" style="${btn}" onclick="pasteSharedIntoShared_()"><span class="material-symbols-rounded" style="font-size:22px;">content_paste</span><span>Tempel di sini</span></button>` : ''}
+            <button type="button" style="${btn}" onclick="pasteSharedClipHere_('', true)"><span class="material-symbols-rounded" style="font-size:22px;">cloud_download</span><span>Salin ke Drive-mu</span></button>
+            <button type="button" style="${btn} background:var(--surface-subtle, #666); color:var(--text-main, #fff); padding:9px 14px; font-size:13px;" onclick="clearClipboard()"><span class="material-symbols-rounded" style="font-size:18px;">close</span><span>Batal</span></button>`;
+        return;
+    }
+    fab.innerHTML = `<button type="button" style="${btn}" onclick="pasteIntoShared_()"><span class="material-symbols-rounded" style="font-size:22px;">${c.mode === 'cut' ? 'content_cut' : 'content_paste'}</span><span>${c.mode === 'cut' ? 'Pindah ke sini' : 'Tempel di sini'}</span></button>`;
+}
+// salinan dari folder shared (mana pun) -> folder shared yang sedang dibuka (butuh edit di tujuan)
+async function pasteSharedIntoShared_() {
+    const c = clipboardItem; if (!c || c.src !== 'shared') return;
+    if (sharedUploadFabRole !== 'edit') return showToast("Akses ditolak: kamu hanya punya izin melihat di folder ini.", true);
+    const items = c.items || [];
+    if (c.shareId === pendingShareCode && items.some(i => i.type === 'folder'))
+        return showToast("Folder tidak bisa disalin ke dalam folder yang dibagikan yang sama.", true);
+    showLoadingOverlay("Memproses...", false, false);
+    let res = null;
+    try { res = await callGasAPI('shared_copy_between', { srcShareId: c.shareId, shareId: pendingShareCode, viewerUid: sharedViewerUid || currentOwnerId, targetFolder: sharedCurrentPath, items }); }
+    catch (e) { res = null; }
+    if (!res || res.success === false || !(res.done > 0)) {
+        hideLoadingOverlay();
+        return showToast((res && res.message) || "Gagal menempel. Pastikan kamu punya akses edit di kedua folder.", true);
+    }
+    clipboardItem = null;
+    try { markRecentWrite(pendingShareCode); } catch (e) {}
+    await navigateSharedTo();               // tetap di folder yang sama
+    updateSharedPasteFab_();
+    hideLoadingOverlay();
+    showToast(`${res.done} item berhasil ditempel.`, false);
 }
 async function pasteIntoShared_() {
     const c = clipboardItem; if (!c || (c.src && c.src !== 'own')) return;
@@ -6245,15 +6412,16 @@ async function pasteIntoShared_() {
     const items = c.type === 'multi' ? c.items : [c];
     const payload = items.map(it => it.type === 'file' ? { type: 'file', id: it.id } : { type: 'folder', path: it.path });
     const isCut = c.mode === 'cut';
-    showLoadingOverlay(isCut ? "Memindahkan ke folder ini..." : "Menyalin ke folder ini...", false, false);
+    showLoadingOverlay(isCut ? "Memproses..." : "Memproses...", false, false);
     let res = null;
     try { res = await callGasAPI('shared_paste_in', { shareId: pendingShareCode, viewerUid: sharedViewerUid, targetFolder: sharedCurrentPath, mode: isCut ? 'move' : 'copy', items: payload }); }
-    finally { hideLoadingOverlay(); }
-    if (!res || res.success === false) return showToast((res && res.message) || "Akses ditolak atau gagal menempel.", true);
+    catch (e) { res = null; }
+    if (!res || res.success === false) { hideLoadingOverlay(); return showToast((res && res.message) || "Akses ditolak atau gagal menempel.", true); }
     if (isCut) clipboardItem = null;
-    showToast(`${res.done || 0} item ${isCut ? 'dipindahkan' : 'disalin'}.${isCut ? ' Kepemilikan kini milik pemilik folder.' : ''}`, false);
     try { markRecentWrite(pendingShareCode); } catch (e) {}
-    navigateSharedTo();
+    await navigateSharedTo();
+    hideLoadingOverlay();
+    showToast(`${res.done || 0} item ${isCut ? 'dipindahkan' : 'disalin'}.${isCut ? ' Kepemilikan kini milik pemilik folder.' : ''}`, false);
 }
 function copySharedSubItemLink(shareId) {
     closeFileOptions();
@@ -6289,14 +6457,14 @@ async function sharedRenameFolderFromMenu() {
         const subs = (r.item && r.item.contents && r.item.contents.subfolders) || [];
         return subs.some(f => lc(f) === lc(newPath)) && !subs.some(f => lc(f) === lc(path));
     });
-    hideLoadingOverlay();
     if (v.ok) {
         markRecentWrite(pendingShareCode);
-        showToast("Nama folder berhasil diubah.", false);
         const rr = v.res;
-        if (sharedInSearch_) { navigateSharedTo(); return; }
-        renderSharedFolderBody({ ownerId: rr.ownerId, ownerName: rr.ownerName, itemType: 'folder', item: rr.item, role: rr.role }, pendingShareCode, sharedViewerUid, (rr.item && rr.item.path) || sharedCurrentPath);
-    } else { showToast("Gagal mengubah nama folder: perubahan tidak terbaca di server. Silakan coba lagi.", true); }
+        if (sharedInSearch_) await navigateSharedTo();
+        else renderSharedFolderBody({ ownerId: rr.ownerId, ownerName: rr.ownerName, itemType: 'folder', item: rr.item, role: rr.role }, pendingShareCode, sharedViewerUid, (rr.item && rr.item.path) || sharedCurrentPath);
+        hideLoadingOverlay();
+        showToast("Nama folder berhasil diubah.", false);
+    } else { hideLoadingOverlay(); showToast("Gagal mengubah nama folder: perubahan tidak terbaca di server. Silakan coba lagi.", true); }
 }
 function sharedDeleteFolderFromMenu() {
     closeFileOptions();
@@ -6305,11 +6473,11 @@ function sharedDeleteFolderFromMenu() {
     showConfirm("Pindahkan folder ini beserta isinya ke tempat sampah pemilik?", "Hapus Folder", async () => {
         showLoadingOverlay("Menghapus folder...", false, false);
         const res = await callGasAPI('shared_delete_folder', { folderPath: path, shareId: pendingShareCode, viewerUid: sharedViewerUid });
-        hideLoadingOverlay();
         if (res && res.success) {
+            await navigateSharedTo();
+            hideLoadingOverlay();
             showToast("Folder dipindahkan ke sampah.", false);
-            navigateSharedTo();
-        } else { showToast((res && res.message) || "Gagal menghapus folder.", true); }
+        } else { hideLoadingOverlay(); showToast((res && res.message) || "Gagal menghapus folder.", true); }
     });
 }
 function downloadSharedFolderFromMenu() {
@@ -7035,6 +7203,7 @@ async function loadPreviewItem(index) {
     updatePreviewNavButtons(index, previewQueue.length);
     clearPreviewCache();
     const c = document.getElementById('preview-container');
+    if (ext === 'gwn') { vmRenderGwnPreview_(c, item, { mode: 'own' }); return; }
 
     const isSupported = IMAGE_EXTENSIONS.has(ext) || VIDEO_EXTENSIONS.has(ext) || AUDIO_EXTENSIONS.has(ext) || CODE_EXTENSIONS.has(ext) || ['pdf','xlsx','xls','xlsm','csv','ods','docx'].includes(ext);
 
@@ -7056,7 +7225,7 @@ async function loadPreviewItem(index) {
             let chunks = res.data; if (typeof chunks === 'string') chunks = JSON.parse(chunks);
             chunks.sort((a, b) => a.part - b.part);
 
-            previewLoading(c, 'Menghubungkan ke server streaming...', 100);
+            previewLoading(c, 'Memproses...', 100);
 
             const directUrls = await getDirectTelegramUrls(chunks, controller.signal);
 
@@ -7167,6 +7336,7 @@ async function loadSharedPreviewItem(index, shareId, viewerUid) {
     updatePreviewNavButtons(index, sharedPreviewQueue.length);
     clearPreviewCache();
     const c = document.getElementById('preview-container');
+    if (ext === 'gwn') { vmRenderGwnPreview_(c, item, { mode: 'shared', shareId, viewerUid }); return; }
 
     const isSupported = IMAGE_EXTENSIONS.has(ext) || VIDEO_EXTENSIONS.has(ext) || AUDIO_EXTENSIONS.has(ext) || CODE_EXTENSIONS.has(ext) || ['pdf','xlsx','xls','xlsm','csv','ods','docx'].includes(ext);
 
@@ -7189,7 +7359,7 @@ async function loadSharedPreviewItem(index, shareId, viewerUid) {
         chunks.sort((a, b) => a.part - b.part);
 
         if (VIDEO_EXTENSIONS.has(ext) || AUDIO_EXTENSIONS.has(ext)) {
-            previewLoading(c, 'Menghubungkan ke server streaming...', 100);
+            previewLoading(c, 'Memproses...', 100);
 
             const directUrls = await getDirectTelegramUrls(chunks, controller.signal);
 
@@ -7244,7 +7414,7 @@ function exitSharedView() {
     sharedLoginPromptDismissed = false;
     const ownerIdToRestore = preShareOwnerId;
     pendingShareCode = null; pendingShareResolved = null; sharedRootItem = null; sharedCurrentPath = ''; sharedSearchQ_ = '';
-    sharedViewerUid = ''; sharedRelogTried_ = false; preShareOwnerId = ''; preShareUser = '';
+    sharedViewerUid = ''; sharedRelogTried_ = false; preShareOwnerId = ''; preShareUser = ''; avCacheSweep_();
     window.history.replaceState({}, document.title, location.origin + location.pathname);
 
     const acc = accountsList.find(a => a.ownerId === ownerIdToRestore) || getActiveStoredAccount();
@@ -7670,3 +7840,320 @@ if ('serviceWorker' in navigator) {
     setInterval(checkDevtools, 1000);
 })();
 
+// ===================== PENGATURAN TAMPILAN (Beranda & Dibagikan) =====================
+// Ukuran kartu, sembunyikan ekstensi, gabung/pisah folder-berkas, posisi folder, urutan.
+// Disimpan lokal (per akun) + di server (per akun) dan bisa diekspor/diimpor sebagai berkas .gwn.
+const VM_DEFAULT_ = { v: 1, size: 'xl', hideExt: false, merge: false, folderPos: 'top', sortBy: 'default', sortDir: 'asc', updated: 0 };
+const VM_SIZES_ = { xl: ['Ekstra Besar', '1 kolom', 1], large: ['Besar', '2 kolom', 2], medium: ['Sedang', '3 kolom', 3], small: ['Kecil', '4 kolom', 4], list: ['Daftar', 'baris', 1] };
+const VM_SORTS_ = { default: 'Bawaan', name: 'Nama', date: 'Tanggal', size: 'Ukuran', type: 'Tipe file' };
+let vmPrefs_ = Object.assign({}, VM_DEFAULT_), vmOwner_ = '', vmSaveTimer_ = null, vmBusy_ = false;
+
+function vmSanitize_(p) {
+    p = p && typeof p === 'object' ? p : {};
+    const o = Object.assign({}, VM_DEFAULT_);
+    if (VM_SIZES_[p.size]) o.size = p.size;
+    o.hideExt = !!p.hideExt; o.merge = !!p.merge;
+    if (['top', 'bottom', 'mixed'].includes(p.folderPos)) o.folderPos = p.folderPos;
+    if (VM_SORTS_[p.sortBy]) o.sortBy = p.sortBy;
+    if (p.sortDir === 'desc') o.sortDir = 'desc';
+    o.updated = Math.min(Number(p.updated) || 0, Date.now() + 864e5);
+    return o;
+}
+function vmKey_(uid) { return 'gwd_vprefs_' + (uid || 'anon'); }
+function vmLoadLocal_(uid) { try { return vmSanitize_(JSON.parse(localStorage.getItem(vmKey_(uid)) || '{}')); } catch (e) { return Object.assign({}, VM_DEFAULT_); } }
+function vmStoreLocal_() { try { localStorage.setItem(vmKey_(vmOwner_ === 'anon' ? '' : vmOwner_), JSON.stringify(vmPrefs_)); } catch (e) {} }
+function vmPushServer_() {
+    if (!vmOwner_ || vmOwner_ === 'anon') return; // tamu tidak punya server
+    clearTimeout(vmSaveTimer_);
+    vmSaveTimer_ = setTimeout(async () => {
+        try { await callGasAPI('set_prefs', { ownerId: vmOwner_, prefs: JSON.stringify(vmPrefs_) }); } catch (e) {}
+    }, 700);
+}
+function vmSet_(patch, silent) {
+    vmPrefs_ = vmSanitize_(Object.assign({}, vmPrefs_, patch, { updated: Date.now() }));
+    vmStoreLocal_(); vmPushServer_(); vmRefreshAll_();
+    if (!silent) vmSyncModal_();
+}
+// dipanggil dari renderUI: muat pengaturan akun aktif (lokal dulu, lalu cocokkan dengan server)
+function vmViewerUid_() { return (typeof sharedViewerUid !== 'undefined' && sharedViewerUid && pendingShareCode) ? sharedViewerUid : (currentOwnerId || ''); }
+async function vmEnsureOwner_() {
+    const uid = vmViewerUid_();
+    if (vmOwner_ === (uid || 'anon') || vmBusy_) return;
+    vmBusy_ = true;
+    try {
+        vmOwner_ = uid || 'anon'; vmPrefs_ = vmLoadLocal_(uid); vmRefreshAll_(); vmSyncModal_();
+        if (!uid) return; // tamu: hanya lokal
+        const res = await callGasAPI('get_prefs', { ownerId: uid });
+        if (vmViewerUid_() !== uid) return;
+        let srv = null; try { srv = res && res.prefs ? vmSanitize_(JSON.parse(res.prefs)) : null; } catch (e) {}
+        if (srv && srv.updated > vmPrefs_.updated) { vmPrefs_ = srv; vmStoreLocal_(); vmRefreshAll_(); vmSyncModal_(); }
+        else if (vmPrefs_.updated > ((srv && srv.updated) || 0)) vmPushServer_();
+    } catch (e) {} finally { vmBusy_ = false; }
+}
+
+// ---------- CSS ----------
+(function vmStyles_() {
+    const st = document.createElement('style');
+    const cols = n => `grid-template-columns:repeat(${n},minmax(0,1fr))!important;`;
+    let css = `
+    .vm-host { display:contents; }
+    .vm-bar-btn { margin-left:auto; }
+    .vm-host[data-vm-on] .nm-scroll, .vm-host[data-vm-on] .file-title-text { min-width:0; }
+    .vm-host[data-vm-hideext="1"] .nm-ext { display:none!important; }
+    .vm-host[data-vm-on][data-vm-merge="1"] { display:grid!important; gap:12px; align-items:stretch; }
+    .vm-host[data-vm-merge="1"] #folder-container-wrapper, .vm-host[data-vm-merge="1"] #folder-list, .vm-host[data-vm-merge="1"] #file-list,
+    .vm-host[data-vm-merge="1"] #shared-folder-grid, .vm-host[data-vm-merge="1"] #shared-file-grid { display:contents!important; }
+    .vm-host[data-vm-merge="1"] .vm-titlerow { grid-column:1/-1; order:-1; margin:0!important; }
+    .vm-host[data-vm-merge="1"] .vm-host[data-vm-merge="1"] .folder-section-title, .vm-host[data-vm-merge="1"] #shared-folder-label, .vm-host[data-vm-merge="1"] #shared-file-label { display:none!important; }
+    .vm-host[data-vm-merge="1"] #file-list > div[style*="height:1px"], .vm-host[data-vm-merge="1"] #folder-list > div[style*="height:1px"],
+    .vm-host[data-vm-merge="1"] #shared-file-grid > div[style*="grid-column"] { order:9999999; grid-column:1/-1; }
+    .vm-host[data-vm-merge="1"] #shared-folder-grid { margin:0!important; }
+    .vm-host[data-vm-merge="1"] .folder-card, .vm-host[data-vm-merge="1"] .file-card { height:100%; box-sizing:border-box; }
+    `;
+    Object.keys(VM_SIZES_).forEach(k => {
+        const n = VM_SIZES_[k][2], sel = g => `.vm-host[data-vm-on][data-vm="${k}"]${g}`;
+        css += `${sel(' .folder-grid')}, ${sel(' .file-grid')}, ${sel('[data-vm-merge="1"]')} { ${cols(n)} }\n`;
+    });
+    css += `
+    .vm-host[data-vm-on][data-vm="small"] .file-card, .vm-host[data-vm-on][data-vm="small"] .folder-card { font-size:11.5px; }
+    .vm-host[data-vm-on][data-vm="small"] .file-thumbnail .material-symbols-rounded { font-size:30px!important; }
+    .vm-host[data-vm-on][data-vm="small"] .folder-icon-box { transform:scale(.8); transform-origin:left center; }
+    .vm-host[data-vm-on][data-vm="medium"] .file-thumbnail .material-symbols-rounded { font-size:36px!important; }
+    .vm-host[data-vm-on][data-vm="list"] .file-card { display:flex!important; flex-direction:row!important; align-items:center!important; gap:10px; min-height:0!important; height:auto!important; padding:6px 44px 6px 10px!important; position:relative; }
+    .vm-host[data-vm-on][data-vm="list"] .file-card .file-thumbnail { width:42px!important; height:42px!important; min-height:0!important; aspect-ratio:auto!important; flex:0 0 42px!important; margin:0!important; border-radius:10px; overflow:hidden; }
+    .vm-host[data-vm-on][data-vm="list"] .file-card .file-thumbnail .material-symbols-rounded { font-size:24px!important; }
+    .vm-host[data-vm-on][data-vm="list"] .file-card .file-info-area { flex:1; min-width:0; padding:0!important; }
+    .vm-host[data-vm-on][data-vm="list"] .file-card .file-menu-btn, .vm-host[data-vm-on][data-vm="list"] .file-card > .icon-btn { position:absolute!important; top:50%!important; right:4px!important; transform:translateY(-50%)!important; }
+    .vm-host[data-vm-on][data-vm="list"] .folder-card { padding-top:6px!important; padding-bottom:6px!important; }
+    #vm-modal .vm-opt-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:8px; margin:8px 0 14px; }
+    #vm-modal .vm-opt { border:1.5px solid var(--border-color); border-radius:12px; padding:9px 6px; text-align:center; cursor:pointer; background:transparent; color:inherit; font-size:12.5px; font-weight:700; line-height:1.3; }
+    #vm-modal .vm-opt small { display:block; font-weight:500; color:var(--text-muted); font-size:11px; }
+    #vm-modal .vm-opt.on { border-color:var(--primary); background:var(--primary-light, rgba(52,211,153,.14)); }
+    #vm-modal .vm-opt[disabled] { opacity:.4; pointer-events:none; }
+    #vm-modal .vm-lbl { font-size:12.5px; font-weight:800; color:var(--text-muted); margin-top:4px; }
+    #vm-modal .vm-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:9px 0; font-size:14px; }
+    #vm-modal select { padding:8px 10px; border-radius:10px; border:1px solid var(--border-color); background:transparent; color:inherit; font:inherit; }
+    #vm-modal .vm-sw { width:42px; height:24px; accent-color:var(--primary); }
+    `;
+    css += `
+    [onclick*="openProfileModal"] { position:relative; border-radius:50%; }
+    [onclick*="openProfileModal"]::after { content:''; position:absolute; inset:-2px; border-radius:50%; padding:1.5px; pointer-events:none;
+        background:linear-gradient(135deg,#6ee7b7 0%,#10b981 50%,#047857 100%);
+        -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor;
+        mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite:exclude; }
+    `;
+    st.textContent = css; document.head.appendChild(st);
+})();
+
+// ---------- penerapan ke grid ----------
+function vmCmp_(a, b, key, dir) {
+    let x, y;
+    if (key === 'name') { x = a.n; y = b.n; }
+    else if (key === 'date') { x = a.d || ''; y = b.d || ''; }
+    else if (key === 'size') { x = a.s || 0; y = b.s || 0; }
+    else if (key === 'type') { x = a.e || ''; y = b.e || ''; }
+    else return 0;
+    let c = typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'id', { numeric: true, sensitivity: 'base' });
+    if (!c && key !== 'name') c = String(a.n).localeCompare(String(b.n), 'id', { numeric: true, sensitivity: 'base' });
+    return dir === 'desc' ? -c : c;
+}
+function vmSortFiles_(arr) {
+    const p = vmPrefs_; if (p.sortBy === 'default') return arr;
+    return arr.map(f => ({ f, n: f.name || '', d: f.up || '', s: Number(f.size) || 0, e: (f.format || '').toLowerCase() }))
+        .sort((a, b) => vmCmp_(a, b, p.sortBy, p.sortDir)).map(x => x.f);
+}
+function vmSortFolders_(paths, isShared) {
+    const p = vmPrefs_; if (p.sortBy === 'default') return paths;
+    const meta = new Map((stateArray.folders || []).map(f => [f.path, f]));
+    return paths.map(path => { const m = !isShared && meta.get(path); return { path, n: path.split('/').pop(), d: (m && (m.created || m.up)) || '', s: isShared ? 0 : ((getFolderStats(path) || {}).size || 0), e: '' }; })
+        .sort((a, b) => vmCmp_(a, b, p.sortBy, p.sortDir)).map(x => x.path);
+}
+// host Beranda: dibuat sekali, membungkus bagian folder + judul berkas + daftar berkas
+function vmHomeHost_() {
+    let host = document.getElementById('vm-host-home'); if (host) return host;
+    const wrap = document.getElementById('folder-container-wrapper'), list = document.getElementById('file-list'), tit = document.getElementById('files-section-title');
+    if (!wrap || !list || !tit) return null;
+    const titleRow = tit.parentElement;
+    host = document.createElement('div'); host.id = 'vm-host-home'; host.className = 'vm-host';
+    wrap.parentNode.insertBefore(host, wrap);
+    host.appendChild(wrap); host.appendChild(titleRow); host.appendChild(list);
+    titleRow.classList.add('vm-titlerow');
+    const b = document.createElement('button'); b.className = 'icon-btn vm-bar-btn'; b.id = 'vm-home-btn'; b.title = 'Tampilan';
+    b.innerHTML = '<span class="material-symbols-rounded">view_module</span>'; b.onclick = openViewPrefs_;
+    titleRow.insertBefore(b, titleRow.lastElementChild); // sebelum "Pilih Semua"
+    return host;
+}
+function vmApplyHost_(host, on, parts) {
+    if (!host) return;
+    const p = vmPrefs_, arr = v => (v ? (Array.isArray(v) ? v : [v]) : []).filter(Boolean);
+    const F = arr(parts.folders), T = arr(parts.tit), G = arr(parts.files);
+    const put = list => list.forEach(el => { if (el.parentNode === host) host.appendChild(el); });
+    if (on) {
+        host.setAttribute('data-vm-on', '1'); host.dataset.vm = p.size;
+        host.dataset.vmHideext = p.hideExt ? '1' : '0';
+        host.dataset.vmMerge = p.merge ? '1' : '0';
+        put((!p.merge && p.folderPos === 'bottom') ? T.concat(G, F) : F.concat(T, G)); // mode terpisah: folder atas/bawah
+    } else {
+        host.removeAttribute('data-vm-on'); delete host.dataset.vm; host.dataset.vmMerge = '0'; host.dataset.vmHideext = '0';
+        put(F.concat(T, G));
+        host.querySelectorAll('.folder-card, .file-card').forEach(c => { c.style.order = ''; });
+    }
+    vmOrderMerged_(host);
+}
+function vmOrderMerged_(host) {
+    if (!host || host.dataset.vmMerge !== '1' || !host.hasAttribute('data-vm-on')) return;
+    const fc = Array.from(host.querySelectorAll('.folder-card')), gc = Array.from(host.querySelectorAll('.file-card'));
+    const pos = vmPrefs_.folderPos;
+    if (pos === 'mixed' && vmPrefs_.sortBy !== 'default') {
+        const key = c => ({ c, n: c.dataset.vmN || '', d: c.dataset.vmD || '', s: Number(c.dataset.vmS) || 0, e: c.dataset.vmE || '' });
+        const all = fc.concat(gc).map(key).sort((a, b) => vmCmp_(a, b, vmPrefs_.sortBy, vmPrefs_.sortDir));
+        all.forEach((x, i) => { x.c.style.order = i; });
+    } else {
+        const first = pos === 'bottom' ? gc : fc, second = pos === 'bottom' ? fc : gc;
+        first.forEach((c, i) => { c.style.order = i; }); second.forEach((c, i) => { c.style.order = 100000 + i; });
+    }
+}
+function vmApplyHome_() {
+    const host = vmHomeHost_(); if (!host) return;
+    vmApplyHost_(host, currentTab === 'home', { folders: document.getElementById('folder-container-wrapper'), tit: document.getElementById('files-section-title').parentElement, files: document.getElementById('file-list') });
+    const b = document.getElementById('vm-home-btn'); if (b) b.style.display = currentTab === 'home' ? '' : 'none';
+}
+function vmApplyShared_() {
+    const host = document.getElementById('shared-vm-host'); if (!host) return;
+    const g = id => document.getElementById(id);
+    vmApplyHost_(host, true, { folders: [g('shared-folder-label'), g('shared-folder-grid')], tit: [g('shared-file-label')], files: [g('shared-file-grid')] });
+}
+let sharedLastArgs_ = null;
+function vmRefreshAll_() {
+    try {
+        if (currentTab === 'home') renderUI(); else vmApplyHome_();
+        if (document.getElementById('shared-vm-host') && sharedLastArgs_ && sharedGridCtx_) renderSharedGrids_(sharedLastArgs_[0], sharedLastArgs_[1], sharedLastArgs_[2]);
+    } catch (e) {}
+}
+// nomor urut campuran dihitung ulang tiap kartu ditambahkan (render per-batch)
+new MutationObserver(() => {
+    clearTimeout(vmObsT_);
+    vmObsT_ = setTimeout(() => { ['vm-host-home', 'shared-vm-host'].forEach(id => vmOrderMerged_(document.getElementById(id))); }, 60);
+}).observe(document.body, { childList: true, subtree: true });
+let vmObsT_ = null;
+// penanda data kartu (dipakai untuk urutan campuran)
+(function vmWrapBuilders_() {
+    const bf = buildFileCard_, bd = buildFolderCard_;
+    buildFileCard_ = function (f) { const c = bf(f); if (c) { c.dataset.vmN = f.name || ''; c.dataset.vmS = f.size || 0; c.dataset.vmD = f.up || ''; c.dataset.vmE = (f.format || '').toLowerCase(); } return c; };
+    buildFolderCard_ = function (path) {
+        const c = bd(path);
+        if (c) { const m = (stateArray.folders || []).find(x => x.path === path); c.dataset.vmN = path.split('/').pop(); c.dataset.vmD = (m && (m.created || m.up)) || ''; c.dataset.vmS = (getFolderStats(path) || {}).size || 0; c.dataset.vmE = ''; }
+        return c;
+    };
+})();
+
+// ---------- modal pengaturan ----------
+function openViewPrefs_() {
+    closeProfileModal();
+    const old = document.getElementById('vm-modal'); if (old) old.remove();
+    const m = document.createElement('div'); m.className = 'modal'; m.id = 'vm-modal'; m.style.display = 'flex';
+    m.innerHTML = `<div class="modal-content" style="max-width:460px; width:calc(100% - 24px); max-height:90vh; display:flex; flex-direction:column;">
+        <div class="modal-header"><h3>Tampilan</h3><button class="icon-btn" onclick="closeViewPrefs_()"><span class="material-symbols-rounded">close</span></button></div>
+        <div id="vm-body" style="overflow-y:auto; min-height:0; flex:1;"></div></div>`;
+    m.addEventListener('pointerdown', e => { if (e.target === m) closeViewPrefs_(); });
+    document.body.appendChild(m); vmSyncModal_();
+}
+function closeViewPrefs_() { const m = document.getElementById('vm-modal'); if (m) m.remove(); }
+function vmSyncModal_() {
+    const body = document.getElementById('vm-body'); if (!body) return;
+    const p = vmPrefs_, btn = (grp, key, label, sub, on, dis) => `<button type="button" class="vm-opt ${on ? 'on' : ''}" ${dis ? 'disabled' : ''} onclick="vmSet_({${grp}:'${key}'})">${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
+    body.innerHTML = `
+        <div class="vm-lbl">Ukuran tampilan</div>
+        <div class="vm-opt-grid">${Object.keys(VM_SIZES_).map(k => btn('size', k, VM_SIZES_[k][0], VM_SIZES_[k][1], p.size === k)).join('')}</div>
+        <div class="vm-lbl">Folder &amp; berkas</div>
+        <div class="vm-opt-grid">${btn('merge', 'x', 'Dipisah', 'ada judul sendiri', !p.merge).replace("merge:'x'", 'merge:false')}${btn('merge', 'x', 'Digabung', 'seperti Google Drive', p.merge).replace("merge:'x'", 'merge:true')}</div>
+        <div class="vm-lbl">Posisi folder</div>
+        <div class="vm-opt-grid">${btn('folderPos', 'top', 'Di atas', '', p.folderPos === 'top')}${btn('folderPos', 'bottom', 'Di bawah', '', p.folderPos === 'bottom')}${btn('folderPos', 'mixed', 'Campur', p.merge ? 'ikut urutan' : 'saat digabung', p.folderPos === 'mixed', !p.merge)}</div>
+        <div class="vm-row"><span>Urutkan berdasarkan</span><span style="display:flex; gap:6px;"><select onchange="vmSet_({sortBy:this.value})">${Object.keys(VM_SORTS_).map(k => `<option value="${k}" ${p.sortBy === k ? 'selected' : ''}>${VM_SORTS_[k]}</option>`).join('')}</select>
+            <select onchange="vmSet_({sortDir:this.value})" ${p.sortBy === 'default' ? 'disabled' : ''}><option value="asc" ${p.sortDir === 'asc' ? 'selected' : ''}>${p.sortBy === 'date' ? 'Terlama' : p.sortBy === 'size' ? 'Terkecil' : 'A → Z'}</option><option value="desc" ${p.sortDir === 'desc' ? 'selected' : ''}>${p.sortBy === 'date' ? 'Terbaru' : p.sortBy === 'size' ? 'Terbesar' : 'Z → A'}</option></select></span></div>
+        <label class="vm-row" style="cursor:pointer;"><span>Sembunyikan ekstensi file</span><input type="checkbox" class="vm-sw" ${p.hideExt ? 'checked' : ''} onchange="vmSet_({hideExt:this.checked})"></label>
+        <div style="font-size:12px; color:var(--text-muted); margin:2px 0 12px;">Berlaku di Beranda dan halaman Dibagikan. Tersimpan di perangkat ini dan di akunmu (server), jadi ikut saat ganti HP atau perangkat.</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="vm-opt" style="flex:1;" onclick="vmDownload_()">Unduh (.gwn)</button>
+            <button class="vm-opt" style="flex:1;" onclick="document.getElementById('vm-file').click()">Muat (.gwn)</button>
+            <button class="vm-opt" style="flex:1;" onclick="vmSet_(Object.assign({}, VM_DEFAULT_))">Atur ulang</button>
+            <input type="file" id="vm-file" accept=".gwn,application/json" style="display:none;" onchange="vmImport_(this)">
+        </div>`;
+}
+function vmDownload_() {
+    const data = JSON.stringify({ gwn: 1, type: 'view-prefs', exportedAt: new Date().toISOString(), prefs: vmPrefs_ }, null, 2);
+    const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'tampilan.gwn'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showToast("Pengaturan tampilan diunduh.", false);
+}
+async function vmImport_(input) {
+    const file = input.files && input.files[0]; input.value = ''; if (!file) return;
+    if (file.size > 20000) return showToast("Berkas .gwn tidak valid (terlalu besar).", true);
+    try {
+        const j = JSON.parse(await file.text());
+        if (!j || j.gwn !== 1 || j.type !== 'view-prefs' || !j.prefs) throw new Error('format');
+        vmSet_(vmSanitize_(j.prefs));
+        showToast("Pengaturan tampilan dimuat dan diterapkan.", false);
+    } catch (e) { showToast("Berkas .gwn tidak valid.", true); }
+}
+
+// ===================== BERKAS .gwn DI DRIVE: pratinjau + "Terapkan Tampilan" =====================
+async function vmReadGwn_(item, ctx) {
+    if (Number(item.size) > 20000) throw new Error('Bukan berkas tampilan .gwn yang valid.');
+    let chunks;
+    if (ctx.mode === 'shared') {
+        const res = await getSharedFileChunks(item.id, '', ctx.shareId, ctx.viewerUid);
+        if (!res || !res.success) throw new Error('Berkas tidak bisa dibuka.');
+        chunks = res.data;
+    } else {
+        const res = await callGasAPI('get_chunks', { fileId: item.id, ownerId: currentOwnerId });
+        if (!res || !res.success) throw new Error('Berkas tidak bisa dibuka.');
+        chunks = res.data;
+    }
+    if (typeof chunks === 'string') chunks = JSON.parse(chunks);
+    if (!Array.isArray(chunks) || !chunks.length) throw new Error('Berkas kosong.');
+    chunks.sort((a, b) => a.part - b.part);
+    const parts = await reconstructFileParts(chunks, () => {}, (globalAbortController || new AbortController()).signal);
+    const j = JSON.parse(await new Blob(parts).text());
+    if (!j || j.gwn !== 1 || j.type !== 'view-prefs' || !j.prefs) throw new Error('Bukan berkas tampilan .gwn yang valid.');
+    return vmSanitize_(j.prefs);
+}
+function vmSummary_(p) {
+    const pos = { top: 'Folder di atas', bottom: 'Folder di bawah', mixed: 'Folder & berkas campur' }[p.folderPos];
+    return [`${VM_SIZES_[p.size][0]} (${VM_SIZES_[p.size][1]})`, p.merge ? 'Folder & berkas digabung' : 'Folder & berkas dipisah', pos, `Urutan: ${VM_SORTS_[p.sortBy]}${p.sortBy !== 'default' ? (p.sortDir === 'desc' ? ' ↓' : ' ↑') : ''}`, p.hideExt ? 'Ekstensi disembunyikan' : 'Ekstensi tampil'];
+}
+// klik "Terapkan Tampilan": langsung diterapkan ke akun yang sedang dipakai
+async function vmApplyGwnFile_(item, ctx, parsed) {
+    showLoadingOverlay("Memproses...", false, false);
+    try {
+        const p = parsed || await vmReadGwn_(item, ctx);
+        await vmEnsureOwner_();
+        vmSet_(p);
+        hideLoadingOverlay();
+        showToast("Berhasil: tampilan sudah diterapkan ke akunmu.", false);
+        return true;
+    } catch (e) { hideLoadingOverlay(); showToast("Gagal menerapkan tampilan: " + ((e && e.message) || "terjadi kesalahan."), true); return false; }
+}
+function vmApplyGwnFromMenu_(mode) {
+    closeFileOptions();
+    const item = mode === 'shared' ? sharedMenuTargetFile : selectedFileForAction; if (!item) return;
+    vmApplyGwnFile_(item, mode === 'shared' ? { mode: 'shared', shareId: pendingShareCode, viewerUid: sharedViewerUid } : { mode: 'own' });
+}
+async function vmRenderGwnPreview_(c, item, ctx) {
+    const title = escapeHtml(item.name + (item.format ? '.' + item.format : ''));
+    c.innerHTML = `<div style="display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; color:#fff; padding:20px; max-width:380px; margin:auto;">
+        <img src="logo.png" alt="" style="width:92px; height:92px; border-radius:22px; object-fit:contain;">
+        <h3 style="margin-top:16px; font-size:17px; overflow-wrap:anywhere;">${title}</h3>
+        <p style="margin-top:6px; font-size:14px; color:var(--text-muted);">Pakai file ini untuk mengubah tampilan cloud!</p>
+        <div id="gwn-sum" style="margin-top:14px; font-size:12.5px; color:var(--text-muted); line-height:1.7;"><span class="spinner"></span> Memuat...</div>
+        <button class="btn-primary" id="gwn-apply" disabled style="margin-top:16px; min-width:200px; opacity:.5;">Terapkan Tampilan</button></div>`;
+    let parsed = null;
+    try { parsed = await vmReadGwn_(item, ctx); } catch (e) {
+        const s = c.querySelector('#gwn-sum'); if (s) s.innerHTML = `<span style="color:var(--danger);">${escapeHtml(e.message || 'Berkas tidak valid.')}</span>`; return;
+    }
+    const s = c.querySelector('#gwn-sum'), b = c.querySelector('#gwn-apply'); if (!s || !b) return;
+    s.innerHTML = vmSummary_(parsed).map(t => `<div>${escapeHtml(t)}</div>`).join('');
+    b.disabled = false; b.style.opacity = '1';
+    b.onclick = async () => { b.disabled = true; const ok = await vmApplyGwnFile_(item, ctx, parsed); if (ok) closePreviewModal(); else b.disabled = false; };
+}
