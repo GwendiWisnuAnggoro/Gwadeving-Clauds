@@ -2702,6 +2702,7 @@ async function executeMove(targetFolder) {
 }
 
 function updateFabForPaste() {
+    try { updateSharedPasteFab_(); } catch (e) {}
     if (!_clip_) syncClipFromStorage_();
     const fab = document.querySelector('.fab-btn');
     if (!fab) return;
@@ -4922,8 +4923,10 @@ function resetSharedViewScroll() {
 function showSharedFullscreenLoader(text) {
     const headerEl = document.querySelector('#shared-view .shared-header');
     const headerH = headerEl ? headerEl.getBoundingClientRect().height : 0;
+    let bottomH = 0;
+    { const nav = document.querySelector('.bottom-nav'); if (nav) { const cs = getComputedStyle(nav), r = nav.getBoundingClientRect(); if (cs.display !== 'none' && cs.visibility !== 'hidden' && r.height > 0 && r.bottom > 0) bottomH = Math.max(0, window.innerHeight - r.top); } }
     document.getElementById('shared-body').innerHTML = `
-        <div style="position:fixed; left:0; right:0; top:${headerH}px; bottom:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; background:var(--bg-main); z-index:1;">
+        <div class="shared-fs-loader" style="position:fixed; left:0; right:0; top:${headerH}px; bottom:${bottomH}px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; background:var(--bg-main); z-index:10001;">
             <div class="spinner"></div>
             <p style="color:var(--text-secondary); font-size:13.5px;">${escapeHtml(text)}</p>
         </div>`;
@@ -5968,7 +5971,10 @@ async function renderSharedFolderBody(res, shareId, viewerUid, subPath) {
                 <button class="icon-btn" onclick="clearSharedSelection()" title="Batalkan Pilihan"><span class="material-symbols-rounded">close</span></button>
                 <span id="shared-selection-count" style="font-size: 13.5px; font-weight: 600;">0 dipilih</span>
             </div>
-            <button class="icon-btn" onclick="downloadSharedSelectedBulk()" title="Download Terpilih"><span class="material-symbols-rounded">download</span></button>
+            <div style="display:flex; align-items:center; gap:4px;">
+                <button class="icon-btn" id="shared-copy-sel-btn" style="display:none;" onclick="sharedCopySelected_()" title="Salin Terpilih"><span class="material-symbols-rounded">content_copy</span></button>
+                <button class="icon-btn" onclick="downloadSharedSelectedBulk()" title="Download Terpilih"><span class="material-symbols-rounded">download</span></button>
+            </div>
         </div>
         <div class="vm-host" id="shared-vm-host">
         <div id="shared-folder-label" style="font-size:13px; font-weight:800; color:var(--text-muted); margin:0 0 10px;">Folder</div>
@@ -6113,6 +6119,7 @@ function updateSharedSelectionToolbar() {
     const selectAllCb = document.getElementById('shared-select-all-cb');
     if (selectAllContainer) selectAllContainer.style.display = (count > 0 && totalItems > 0) ? 'flex' : 'none';
     if (selectAllCb) selectAllCb.checked = totalItems > 0 && count === totalItems;
+    const cb0 = document.getElementById('shared-copy-sel-btn'); if (cb0) cb0.style.display = sharedCanCopy_() ? '' : 'none';
     if (count > 0) { toolbar.classList.add('show'); document.getElementById('shared-selection-count').innerText = `${count} dipilih`; }
     else toolbar.classList.remove('show');
 }
@@ -6342,6 +6349,19 @@ function sharedCopyFromMenu_(kind) {
     clipboardItem = Object.assign({ src: 'shared', shareId: pendingShareCode, label, mode: 'copy', items: [entry] }, entry);
     updateFabForPaste(); updateSharedPasteFab_();
     showToast(`"${label}" disalin. Tekan Tempel untuk menempelkan.`, false);
+}
+function sharedCopySelected_() {
+    if (!sharedCanCopy_()) return showToast("Salin hanya bisa jika kamu login dan punya akses edit.", true);
+    const entries = [
+        ...Array.from(sharedSelectedFolderPaths).map(p => ({ type: 'folder', path: p })),
+        ...Array.from(sharedSelectedIds).map(id => ({ type: 'file', id }))
+    ];
+    if (!entries.length) return;
+    const label = entries.length === 1 ? 'Item' : `${entries.length} item`;
+    clipboardItem = Object.assign({ src: 'shared', shareId: pendingShareCode, label, mode: 'copy', items: entries }, entries[0]);
+    clearSharedSelection();
+    updateFabForPaste(); updateSharedPasteFab_();
+    showToast(`${label} disalin. Tekan Tempel untuk menempelkan.`, false);
 }
 async function pasteSharedClipHere_(targetFolder, fromSharedPage) {
     const c = clipboardItem; if (!c) return;
@@ -8271,6 +8291,25 @@ window.addEventListener('resize', mqSchedule_);
     #shared-breadcrumb .owner-pill { min-width:0; max-width:100%; }
     #shared-breadcrumb .owner-pill-name.mq { flex:0 1 auto; }
     #shared-breadcrumb .shared-owner-label { max-width:48%; }
+    `;
+    document.head.appendChild(st);
+})();
+
+(function fixUiBits_() {
+    const _st = window.showToast;
+    if (typeof _st === 'function') {
+        window.showToast = showToast = function () {
+            if (!document.documentElement.classList.contains('toast-ready')) { document.documentElement.classList.add('toast-ready'); void document.body.offsetWidth; }
+            return _st.apply(this, arguments);
+        };
+    }
+    ['popstate', 'hashchange'].forEach(ev => window.addEventListener(ev, () => setTimeout(() => { try { updateSharedPasteFab_(); } catch (e) {} }, 60)));
+    const st = document.createElement('style');
+    st.textContent = `
+    html:not(.toast-ready) #toast-notification { display:none!important; }
+    body:has(.shared-fs-loader) .fab-btn, body:has(.shared-fs-loader) #shared-paste-fab { visibility:hidden!important; }
+    #upload-queue-list { max-height:min(44vh,320px)!important; }
+    #upload-queue-list > *, .upload-queue-card { flex:0 0 auto!important; min-height:fit-content; }
     `;
     document.head.appendChild(st);
 })();
