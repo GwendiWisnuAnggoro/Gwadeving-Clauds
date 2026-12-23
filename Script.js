@@ -201,6 +201,7 @@ const AKUN_GAS = [
     { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
     { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
 ];
+
 const STORE_URL = String("https://gwadeving-store.gwendikawaitta.workers.dev").trim().replace(/\/+$/, ""); // isi URL Worker DI DALAM tanda kutip "", contoh https://gwadeving-store.xxx.workers.dev (garis miring di akhir otomatis dibuang)
 console.info('[Gwadeving] build v28 | STORE_URL =', STORE_URL);
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
@@ -2248,7 +2249,7 @@ function renderFolderTabOnly(filterText = '') {
         };
         paint();
         return group;
-    }, `<div style="grid-column:1/-1; text-align:center; padding:60px 20px; color:var(--text-muted); font-size:14px;">Belum ada folder.</div>`);
+    }, `<div class="vm-empty" style="grid-column:1/-1; text-align:center; padding:60px 20px; color:var(--text-muted); font-size:14px;">Belum ada folder.</div>`);
 }
 
 let _filterT_ = null;
@@ -2283,7 +2284,7 @@ function renderFiles(filterText = '', mode = 'home') {
     let targetIdx = -1;
     if (pendingHighlightFileId) targetIdx = data.findIndex(f => String(f.id) === String(pendingHighlightFileId));
 
-    renderInBatches_(list, data, buildFileCard_, `<div style="grid-column: 1/-1; text-align:center; padding: 60px 20px; color: var(--text-muted); font-size:14px;">Belum ada berkas di sini.</div>`, targetIdx >= 0 ? targetIdx + 1 : 0);
+    renderInBatches_(list, data, buildFileCard_, `<div class="vm-empty" style="grid-column: 1/-1; text-align:center; padding: 60px 20px; color: var(--text-muted); font-size:14px;">Belum ada berkas di sini.</div>`, targetIdx >= 0 ? targetIdx + 1 : 0);
 
     if (targetIdx >= 0) {
         const targetId = pendingHighlightFileId;
@@ -4897,7 +4898,7 @@ function renderSharedWithMeMain(filterText = '') {
             <button class="icon-btn" style="padding:4px; margin-right:-4px;" onclick="openSharedListOptions_(event, '${jsStr(item.shareId)}')"><span class="material-symbols-rounded" style="font-size:22px;">more_vert</span></button>
         `;
         return card;
-    }, `<div style="grid-column:1/-1; text-align:center; padding:60px 20px; color:var(--text-muted); font-size:14px;">Belum ada folder yang dibagikan ke Anda.</div>`);
+    }, `<div class="vm-empty" style="grid-column:1/-1; text-align:center; padding:60px 20px; color:var(--text-muted); font-size:14px;">Belum ada folder yang dibagikan ke Anda.</div>`);
 }
 
 function getViewerAccountForOwner(ownerId) { return accountsList.find(a => a.ownerId === ownerId) || null; }
@@ -6038,7 +6039,7 @@ function renderSharedGridsRaw_(subfolders, files, searchMode) {
         folderGrid.appendChild(card);
     });
 
-    if (!searchMode && files.length === 0 && subfolders.length === 0) { fileGrid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:60px 20px; color:var(--text-muted); font-size:14px;">Tidak ada berkas di sini.</div>`; }
+    if (!searchMode && files.length === 0 && subfolders.length === 0) { fileGrid.innerHTML = `<div class="vm-empty" style="grid-column:1/-1; text-align:center; padding:60px 20px; color:var(--text-muted); font-size:14px;">Tidak ada berkas di sini.</div>`; }
     files.forEach(f => {
         const ext = (f.format || '').toLowerCase();
         let displayFilename = f.name + (ext ? '.' + ext : '');
@@ -8011,6 +8012,21 @@ async function vmEnsureOwner_() {
     .vm-host[data-vm-on][data-vm="list"] .play-badge .material-symbols-rounded { font-size:15px!important; }
     .vm-host[data-vm-on]:is([data-vm="medium"],[data-vm="small"]) .play-badge { width:32px!important; height:32px!important; }
     .vm-host[data-vm-on]:is([data-vm="medium"],[data-vm="small"]) .play-badge .material-symbols-rounded { font-size:20px!important; }
+    #vm-modal .vm-r { display:flex; align-items:center; gap:12px; padding:8px 0; }
+    #vm-modal .vm-ri { flex:0 0 auto; width:38px; height:38px; display:flex; align-items:center; justify-content:center; border-radius:12px; background:var(--surface-subtle,rgba(0,0,0,.05)); color:var(--text-muted); font-size:22px; }
+    #vm-modal .vm-seg { display:flex; flex-wrap:wrap; gap:4px; padding:4px; border-radius:999px; background:var(--surface-subtle,rgba(0,0,0,.05)); min-width:0; }
+    #vm-modal .vm-ic { display:flex; align-items:center; gap:6px; height:36px; min-width:36px; padding:0 9px; justify-content:center; border:none; border-radius:999px; background:transparent; color:var(--text-muted); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; transition:background .15s, color .15s; }
+    #vm-modal .vm-ic .material-symbols-rounded { font-size:21px; }
+    #vm-modal .vm-ic.on { background:var(--surface,#fff); color:var(--primary); box-shadow:0 1px 4px rgba(0,0,0,.14); }
+    #vm-modal .vm-ic b { font-weight:700; white-space:nowrap; }
+    #vm-modal .vm-ic[disabled] { opacity:.35; pointer-events:none; }
+    #vm-modal .vm-dir { margin-left:2px; border-radius:999px; box-shadow:none; background:var(--primary-light,rgba(52,211,153,.14)); }
+    #vm-modal .vm-bar { display:flex; align-items:center; gap:10px; margin-top:14px; }
+    #vm-modal .vm-round { width:44px; height:44px; flex:0 0 auto; display:flex; align-items:center; justify-content:center; border:none; border-radius:50%; background:var(--surface-subtle,rgba(0,0,0,.06)); color:var(--text-primary); cursor:pointer; }
+    #vm-modal .vm-done { margin-left:auto; background:var(--primary); color:#fff; width:52px; height:52px; }
+    .vm-host[data-vm-merge="1"] .vm-empty { order:99999!important; }
+    .vm-host[data-vm-merge="1"].vm-has-cards .vm-empty { display:none!important; }
+    .vm-host[data-vm-merge="1"] .vm-empty { padding:24px 20px!important; }
     #vm-modal .vm-opt-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:8px; margin:8px 0 14px; }
     #vm-modal .vm-opt { border:1.5px solid var(--border-color); border-radius:12px; padding:9px 6px; text-align:center; cursor:pointer; background:transparent; color:inherit; font-size:12.5px; font-weight:700; line-height:1.3; }
     #vm-modal .vm-opt small { display:block; font-weight:500; color:var(--text-muted); font-size:11px; }
@@ -8093,6 +8109,7 @@ function vmApplyHost_(host, on, parts) {
 function vmOrderMerged_(host) {
     if (!host || host.dataset.vmMerge !== '1' || !host.hasAttribute('data-vm-on')) return;
     const fc = Array.from(host.querySelectorAll('.folder-card')), gc = Array.from(host.querySelectorAll('.file-card'));
+    host.classList.toggle('vm-has-cards', fc.length + gc.length > 0);
     const pos = vmPrefs_.folderPos;
     if (pos === 'mixed' && vmPrefs_.sortBy !== 'default') {
         const key = c => ({ c, n: c.dataset.vmN || '', d: c.dataset.vmD || '', s: Number(c.dataset.vmS) || 0, e: c.dataset.vmE || '' });
@@ -8159,24 +8176,27 @@ function closeViewPrefs_() {
 function vmSyncModal_() {
     const body = document.getElementById('vm-body'); if (!body) return;
     const p = vmDraft_ || vmPrefs_, btn = (grp, key, label, sub, on, dis) => `<button type="button" class="vm-opt ${on ? 'on' : ''}" ${dis ? 'disabled' : ''} onclick="vmDraftSet_({${grp}:'${key}'})">${label}${sub ? `<small>${sub}</small>` : ''}</button>`;
+    const mk = (grp, items, cur, dis) => `<div class="vm-seg">${items.map(([k, ic, lb, val]) => `<button type="button" class="vm-ic ${cur === k ? 'on' : ''}" title="${lb}" aria-label="${lb}" ${dis && dis(k) ? 'disabled' : ''} onclick="vmDraftSet_({${grp}:${val}})"><span class="material-symbols-rounded">${ic}</span>${cur === k ? `<b>${lb}</b>` : ''}</button>`).join('')}</div>`;
+    const row = (ic, t, inner) => `<div class="vm-r"><span class="material-symbols-rounded vm-ri" title="${t}">${ic}</span>${inner}</div>`;
+    const SI = { list: 'view_list', xl: 'view_agenda', large: 'grid_view', medium: 'view_comfy', small: 'apps' };
+    const sizes = Object.keys(VM_SIZES_).filter(k => !vmPhone_() || (k !== 'medium' && k !== 'small')).map(k => [k, SI[k], VM_SIZES_[k][0], `'${k}'`]);
+    const SO = { default: 'low_priority', name: 'sort_by_alpha', date: 'schedule', size: 'data_usage', type: 'category' };
+    const sorts = Object.keys(VM_SORTS_).map(k => [k, SO[k], VM_SORTS_[k], `'${k}'`]);
+    const asc = p.sortDir === 'asc';
+    const dirTip = asc ? (p.sortBy === 'date' ? 'Terlama dulu' : p.sortBy === 'size' ? 'Terkecil dulu' : 'A → Z') : (p.sortBy === 'date' ? 'Terbaru dulu' : p.sortBy === 'size' ? 'Terbesar dulu' : 'Z → A');
     body.innerHTML = `
-        <div class="vm-lbl">Ukuran tampilan</div>
-        <div class="vm-opt-grid">${Object.keys(VM_SIZES_).filter(k => !vmPhone_() || (k !== 'medium' && k !== 'small')).map(k => btn('size', k, VM_SIZES_[k][0], '', vmEff_(p.size) === k)).join('')}</div>
-        <div class="vm-lbl">Folder &amp; berkas</div>
-        <div class="vm-opt-grid">${btn('merge', 'x', 'Dipisah', 'ada judul sendiri', !p.merge).replace("merge:'x'", 'merge:false')}${btn('merge', 'x', 'Digabung', 'seperti Google Drive', p.merge).replace("merge:'x'", 'merge:true')}</div>
-        <div class="vm-lbl">Posisi folder</div>
-        <div class="vm-opt-grid">${btn('folderPos', 'top', 'Di atas', '', p.folderPos === 'top')}${btn('folderPos', 'bottom', 'Di bawah', '', p.folderPos === 'bottom')}${btn('folderPos', 'mixed', 'Campur', p.merge ? 'ikut urutan' : 'saat digabung', p.folderPos === 'mixed', !p.merge)}</div>
-        <div class="vm-row"><span>Urutkan berdasarkan</span><span style="display:flex; gap:6px;"><select onchange="vmDraftSet_({sortBy:this.value})">${Object.keys(VM_SORTS_).map(k => `<option value="${k}" ${p.sortBy === k ? 'selected' : ''}>${VM_SORTS_[k]}</option>`).join('')}</select>
-            <select onchange="vmDraftSet_({sortDir:this.value})"><option value="asc" ${p.sortDir === 'asc' ? 'selected' : ''}>${p.sortBy === 'date' ? 'Terlama' : p.sortBy === 'size' ? 'Terkecil' : 'A → Z'}</option><option value="desc" ${p.sortDir === 'desc' ? 'selected' : ''}>${p.sortBy === 'date' ? 'Terbaru' : p.sortBy === 'size' ? 'Terbesar' : 'Z → A'}</option></select></span></div>
-        <label class="vm-row" style="cursor:pointer;"><span>Sembunyikan ekstensi file</span><input type="checkbox" class="vm-sw" ${p.hideExt ? 'checked' : ''} onchange="vmDraftSet_({hideExt:this.checked})"></label>
-        <div style="font-size:12px; color:var(--text-muted); margin:2px 0 12px;">Berlaku di Beranda dan halaman Dibagikan. Tersimpan di perangkat ini dan di akunmu (server), jadi ikut saat ganti HP atau perangkat.</div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button class="vm-opt" style="flex:1;" onclick="vmDownload_()">Unduh (.gwn)</button>
-            <button class="vm-opt" style="flex:1;" onclick="document.getElementById('vm-file').click()">Muat (.gwn)</button>
-            <button class="vm-opt" style="flex:1;" onclick="vmDraftSet_(Object.assign({}, VM_DEFAULT_))">Atur ulang</button>
+        ${row('aspect_ratio', 'Ukuran tampilan', mk('size', sizes, vmEff_(p.size)))}
+        ${row('folder_copy', 'Folder & berkas', mk('merge', [['sep', 'splitscreen', 'Dipisah', 'false'], ['mer', 'merge', 'Digabung', 'true']], p.merge ? 'mer' : 'sep'))}
+        ${row('folder', 'Posisi folder', mk('folderPos', [['top', 'vertical_align_top', 'Di atas', "'top'"], ['bottom', 'vertical_align_bottom', 'Di bawah', "'bottom'"], ['mixed', 'swap_vert', 'Campur', "'mixed'"]], p.folderPos, k => k === 'mixed' && !p.merge))}
+        ${row('sort', 'Urutkan', mk('sortBy', sorts, p.sortBy) + `<button type="button" class="vm-ic on vm-dir" title="${dirTip}" aria-label="${dirTip}" onclick="vmDraftSet_({sortDir:'${asc ? 'desc' : 'asc'}'})"><span class="material-symbols-rounded">${asc ? 'arrow_upward' : 'arrow_downward'}</span><b>${dirTip}</b></button>`)}
+        ${row(p.hideExt ? 'visibility_off' : 'visibility', 'Ekstensi file', `<div class="vm-seg"><button type="button" class="vm-ic ${p.hideExt ? 'on' : ''}" title="Sembunyikan ekstensi file" aria-label="Sembunyikan ekstensi file" onclick="vmDraftSet_({hideExt:${!p.hideExt}})"><span class="material-symbols-rounded">${p.hideExt ? 'visibility_off' : 'visibility'}</span><b>${p.hideExt ? 'Ekstensi disembunyikan' : 'Ekstensi tampil'}</b></button></div>`)}
+        <div class="vm-bar">
+            <button type="button" class="vm-round" title="Unduh (.gwn)" aria-label="Unduh (.gwn)" onclick="vmDownload_()"><span class="material-symbols-rounded">download</span></button>
+            <button type="button" class="vm-round" title="Muat (.gwn)" aria-label="Muat (.gwn)" onclick="document.getElementById('vm-file').click()"><span class="material-symbols-rounded">upload_file</span></button>
+            <button type="button" class="vm-round" title="Atur ulang" aria-label="Atur ulang" onclick="vmDraftSet_(Object.assign({}, VM_DEFAULT_))"><span class="material-symbols-rounded">restart_alt</span></button>
             <input type="file" id="vm-file" accept=".gwn,application/json" style="display:none;" onchange="vmImport_(this)">
-        </div>
-        <button type="button" class="vm-opt on" style="width:100%; margin-top:12px;" onclick="closeViewPrefs_()">Selesai</button>`;
+            <button type="button" class="vm-round vm-done" title="Selesai" aria-label="Selesai" onclick="closeViewPrefs_()"><span class="material-symbols-rounded">check</span></button>
+        </div>`;
 }
 function vmDownload_() {
     const data = JSON.stringify({ gwn: 1, type: 'view-prefs', exportedAt: new Date().toISOString(), prefs: vmPrefs_ }, null, 2);
@@ -8404,3 +8424,21 @@ async function isAnimatedImage_(item, ext, signal) {
         return false;
     } catch (e) { return false; }
 }
+
+// Pesan "Belum ada ..." hanya tampil jika tab itu benar-benar kosong
+function syncEmptyNotes_() {
+    const fl = document.getElementById('folder-list'), fi = document.getElementById('file-list');
+    if (!fl || !fi) return;
+    const hasF = !!fl.querySelector('.folder-card, .ft-group'), hasG = !!fi.querySelector('.file-card');
+    const tab = typeof currentTab === 'string' ? currentTab : 'home';
+    const set = (c, show) => c.querySelectorAll('.vm-empty').forEach(e => { e.style.display = show ? '' : 'none'; });
+    if (tab === 'files') { set(fi, !hasG); set(fl, false); }
+    else if (tab === 'folders') { set(fl, !hasF); set(fi, false); }
+    else { const empty = !hasF && !hasG; set(fi, empty); set(fl, false); }
+}
+(function watchEmptyNotes_() {
+    let t = null;
+    const run = () => { clearTimeout(t); t = setTimeout(syncEmptyNotes_, 40); };
+    ['folder-list', 'file-list'].forEach(id => { const el = document.getElementById(id); if (el) new MutationObserver(run).observe(el, { childList: true }); });
+    window.addEventListener('load', run);
+})();
