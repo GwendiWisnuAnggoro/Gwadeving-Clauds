@@ -8025,7 +8025,7 @@ async function vmEnsureOwner_() {
     #vm-modal .vm-round { width:44px; height:44px; flex:0 0 auto; display:flex; align-items:center; justify-content:center; border:none; border-radius:50%; background:var(--surface-subtle,rgba(0,0,0,.06)); color:var(--text-primary); cursor:pointer; }
     #vm-modal .vm-done { margin-left:auto; background:var(--primary); color:#fff; width:52px; height:52px; }
     .vm-host[data-vm-merge="1"] .vm-empty { order:99999!important; }
-    .vm-host[data-vm-merge="1"].vm-has-cards .vm-empty { display:none!important; }
+    .vm-host[data-vm-on][data-vm-merge="1"].vm-has-cards .vm-empty { display:none!important; }
     .vm-host[data-vm-merge="1"] .vm-empty { padding:24px 20px!important; }
     #vm-modal .vm-opt-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:8px; margin:8px 0 14px; }
     #vm-modal .vm-opt { border:1.5px solid var(--border-color); border-radius:12px; padding:9px 6px; text-align:center; cursor:pointer; background:transparent; color:inherit; font-size:12.5px; font-weight:700; line-height:1.3; }
@@ -8429,12 +8429,17 @@ async function isAnimatedImage_(item, ext, signal) {
 function syncEmptyNotes_() {
     const fl = document.getElementById('folder-list'), fi = document.getElementById('file-list');
     if (!fl || !fi) return;
-    const hasF = !!fl.querySelector('.folder-card, .ft-group'), hasG = !!fi.querySelector('.file-card');
     const tab = typeof currentTab === 'string' ? currentTab : 'home';
+    const tr = document.querySelector('#vm-host-home .vm-titlerow');
     const set = (c, show) => c.querySelectorAll('.vm-empty').forEach(e => { e.style.display = show ? '' : 'none'; });
-    if (tab === 'files') { set(fi, !hasG); set(fl, false); }
-    else if (tab === 'folders') { set(fl, !hasF); set(fi, false); }
-    else { const empty = !hasF && !hasG; set(fi, empty); set(fl, false); }
+    const restoreTitle = () => { if (tr && tr.dataset.vmHid) { tr.style.display = ''; delete tr.dataset.vmHid; } };
+    if (tab !== 'home') { set(fl, true); set(fi, true); restoreTitle(); return; } // tab lain: perilaku asli
+    const hasF = !!fl.querySelector('.folder-card, .ft-group'), hasG = !!fi.querySelector('.file-card');
+    set(fl, false); set(fi, !hasF && !hasG);
+    if (tr) {
+        if (!hasG) { if (tr.style.display !== 'none') { tr.dataset.vmHid = '1'; tr.style.display = 'none'; } }
+        else restoreTitle();
+    }
 }
 (function watchEmptyNotes_() {
     let t = null;
