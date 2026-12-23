@@ -201,7 +201,6 @@ const AKUN_GAS = [
     { akun: "akun2", url: "https://script.google.com/macros/s/AKfycbxbKAqjr9RiKKUgkImVWDHPbaSg1vpcP7VrTrc-K0_ArEMgiXSNH4_BJGBJozpRIwKa/exec" },
     { akun: "akun3", url: "https://script.google.com/macros/s/AKfycbxM-e_MG7fGJfE5Xfd5Ezb5OtDRxlc2ejZ8vbOBsn6zQzjCpRFOg6b2Z31CDvnWmYSQuw/exec" }
 ];
-
 const STORE_URL = String("https://gwadeving-store.gwendikawaitta.workers.dev").trim().replace(/\/+$/, ""); // isi URL Worker DI DALAM tanda kutip "", contoh https://gwadeving-store.xxx.workers.dev (garis miring di akhir otomatis dibuang)
 console.info('[Gwadeving] build v28 | STORE_URL =', STORE_URL);
 const APP_SCRIPT_URLS = AKUN_GAS.map(a => a.url.trim()).filter(Boolean);
@@ -6968,6 +6967,7 @@ async function renderPreviewContent(url, ext, container, blob) {
                 ? 'width:100%; max-height:85vh; object-fit:contain; border-radius:10px;'
                 : 'max-width:100%; max-height:85vh; object-fit:contain; border-radius:10px;';
             container.innerHTML=`<div style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;"><img class="preview-media" src="${displayUrl}" alt="Preview" style="${imgStyle}" onerror="this.closest('div').innerHTML='<div style=&quot;color:#fff;text-align:center;max-width:420px;&quot;><span class=&quot;material-symbols-rounded&quot; style=&quot;font-size:48px;&quot;>broken_image</span><p style=&quot;margin-top:10px;font-size:13px;&quot;>Browser Anda tidak bisa menampilkan pratinjau format ini secara langsung.</p><button class=&quot;btn-primary&quot; style=&quot;margin-top:14px;padding:8px 18px;&quot; onclick=&quot;downloadSelectedFile()&quot;>Download Berkas</button></div>'"></div>`;
+            try { livePhotoAttach_(container, blob, ext).catch(() => {}); } catch (e) {}
             return;
         }
         if (VIDEO_EXTENSIONS.has(ext)) {
@@ -7258,7 +7258,9 @@ async function loadPreviewItem(index) {
         }
         else {
             let blob;
-            if (IMAGE_EXTENSIONS.has(ext) && item.thumbId) {
+            let needOrig = ext === 'gif';
+            if (!needOrig && item.thumbId && ['webp', 'avif', 'apng'].includes(ext)) needOrig = await isAnimatedImage_(item, ext, controller.signal);
+            if (IMAGE_EXTENSIONS.has(ext) && item.thumbId && !needOrig) { // file asli hanya untuk gambar beranimasi
                 const pathBlob = await fetchBinaryWithFallback(`${STORE_URL}/tg/getFile?file_id=${item.thumbId}`);
                 const pathText = await pathBlob.text();
                 const pathData = JSON.parse(pathText);
@@ -8313,3 +8315,92 @@ window.addEventListener('resize', mqSchedule_);
     `;
     document.head.appendChild(st);
 })();
+
+// ===== Live Photo =====
+function livePhotoFindMp4_(u8) {
+    const bad = /^(heic|heix|hevc|hevx|mif1|msf1|avif|avis|heim|heis)/;
+    for (let i = u8.length - 12; i >= 12; i--) {
+        if (u8[i] === 0x66 && u8[i + 1] === 0x74 && u8[i + 2] === 0x79 && u8[i + 3] === 0x70) {
+            const size = ((u8[i - 4] << 24) | (u8[i - 3] << 16) | (u8[i - 2] << 8) | u8[i - 1]) >>> 0;
+            const brand = String.fromCharCode(u8[i + 4], u8[i + 5], u8[i + 6], u8[i + 7]);
+            if (size >= 16 && size <= 1024 && !bad.test(brand) && i > 64) return i - 4;
+        }
+    }
+    return -1;
+}
+async function livePhotoAttach_(container, blob, ext) {
+    const item = previewQueue[currentPreviewIndex]; if (!item) return;
+    const my = item.id, sig = globalAbortController ? globalAbortController.signal : undefined;
+    const same = () => (previewQueue[currentPreviewIndex] || {}).id === my;
+    const base = n => String(n || '').replace(/\.[^.]+$/, '').toLowerCase();
+    const sib = previewQueue.find(f => f.id !== my && (f.folder || '') === (item.folder || '') && base(f.name) === base(item.name) && ['mov', 'mp4'].includes(String(f.format || '').toLowerCase()));
+    let getVideo = null;
+    if (sib) {
+        getVideo = () => getOwnerFileBlob(sib.id, null, sig);
+    } else if (['jpg', 'jpeg', 'heic', 'heif'].includes(ext) && (item.size || 0) <= 20 * 1024 * 1024) {
+        const full = (blob && blob.type !== 'image/webp') ? blob : await getOwnerFileBlob(item.id, null, sig);
+        if (!full || !same()) return;
+        const u8 = new Uint8Array(await full.arrayBuffer());
+        const at = livePhotoFindMp4_(u8);
+        if (at < 0) return;
+        const vb = new Blob([u8.subarray(at)], { type: 'video/mp4' });
+        getVideo = async () => vb;
+    }
+    if (!getVideo || !same()) return;
+    const img = container.querySelector('img.preview-media'); if (!img || !img.parentElement) return;
+    const wrap = img.parentElement; wrap.style.position = 'relative';
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'live-badge';
+    btn.innerHTML = '<span class="material-symbols-rounded">motion_photos_on</span>LIVE';
+    wrap.appendChild(btn);
+    let vid = null, busy = false;
+    const stop = () => { if (vid) { vid.pause(); vid.remove(); vid = null; } img.style.visibility = ''; btn.classList.remove('on'); };
+    btn.onclick = async (e) => {
+        e.stopPropagation();
+        if (vid) return stop();
+        if (busy) return; busy = true; btn.classList.add('on');
+        try {
+            const vb = await getVideo();
+            if (!same()) return;
+            vid = document.createElement('video'); vid.className = 'live-video';
+            vid.src = trackPreviewUrl(URL.createObjectURL(new Blob([vb], { type: 'video/mp4' })));
+            vid.playsInline = true; vid.onended = stop; vid.onerror = stop;
+            wrap.insertBefore(vid, btn); img.style.visibility = 'hidden';
+            await vid.play();
+        } catch (err) { stop(); } finally { busy = false; }
+    };
+}
+(function injectLiveStyle_() {
+    const st = document.createElement('style');
+    st.textContent = `
+    .live-badge { position:absolute; top:10px; left:10px; z-index:5; display:flex; align-items:center; gap:4px; height:28px; padding:0 10px 0 6px; border:none; border-radius:999px; background:rgba(0,0,0,.55); color:#fff; font-size:12px; font-weight:800; letter-spacing:.5px; cursor:pointer; backdrop-filter:blur(6px); }
+    .live-badge .material-symbols-rounded { font-size:18px; }
+    .live-badge.on { background:var(--primary,#10b981); }
+    .live-video { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; border-radius:10px; }
+    `;
+    document.head.appendChild(st);
+})();
+
+// Cek animasi cukup dari 64 KB pertama (aliran dihentikan, bukan unduh penuh)
+async function isAnimatedImage_(item, ext, signal) {
+    try {
+        const res = await callGasAPI('get_chunks', { fileId: item.id, ownerId: currentOwnerId });
+        if (!res || !res.success) return false;
+        let ch = res.data; if (typeof ch === 'string') ch = JSON.parse(ch);
+        ch.sort((a, b) => a.part - b.part);
+        const pb = await fetchBinaryWithFallback(`${STORE_URL}/tg/getFile?file_id=${ch[0].telegramFileId}`, null, signal);
+        const pd = JSON.parse(await pb.text()); if (!pd.ok) return false;
+        const ac = new AbortController(); if (signal) signal.addEventListener('abort', () => ac.abort());
+        const r = await fetch(`${STORE_URL}/tg/file/${pd.result.file_path}`.replace(/^(https?:\/\/[^\/]+)\/{2,}/, '$1/'), { signal: ac.signal });
+        if (!r.ok || !r.body) return false;
+        const reader = r.body.getReader(); const bufs = []; let n = 0;
+        while (n < 65536) { const { done, value } = await reader.read(); if (done) break; bufs.push(value); n += value.length; }
+        ac.abort();
+        const u8 = new Uint8Array(n); let p = 0; bufs.forEach(b => { u8.set(b, p); p += b.length; });
+        const at = (o, t) => { for (let i = 0; i < t.length; i++) if (u8[o + i] !== t.charCodeAt(i)) return false; return true; };
+        const find = (t, from, to) => { for (let i = from || 0; i <= Math.min(u8.length, to || u8.length) - t.length; i++) if (at(i, t)) return i; return -1; };
+        if (at(0, 'RIFF') && at(8, 'WEBP')) return (at(12, 'VP8X') && (u8[20] & 2) !== 0) || find('ANIM', 12, 4096) >= 0;
+        if (find('ftyp', 0, 16) >= 0) return find('avis', 0, 64) >= 0;
+        if (at(1, 'PNG')) { const a = find('acTL'); const d = find('IDAT'); return a >= 0 && (d < 0 || a < d); }
+        return false;
+    } catch (e) { return false; }
+}
